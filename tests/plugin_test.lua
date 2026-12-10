@@ -250,6 +250,24 @@ check(Mpv:command("get_property", "playlist-pos") == 0 and Mpv:command("get_prop
 item("bitewing_playall").callback(); sleep(0.5)
 check(item("bitewing_shuffle").checked_func() == false and table.concat(queue_files(), "|") == table.concat(natural, "|"),
     "Play all turns Shuffle off and plays in order")
+-- Resuming a shuffled queue keeps it shuffled, and Shuffle can still be
+-- turned off afterwards.
+item("bitewing_shuffleall").callback(); sleep(0.5)
+local shuffled = table.concat(queue_files(), "|")
+local shuffled_song = Mpv:command("get_property", "path")
+item("bitewing_stop").callback(); sleep(0.5)
+check(Bitewing.Player.queue_settings:readSetting("order") ~= nil, "a shuffled queue saves its album order too")
+item("bitewing_toggle").callback(); sleep(0.7)
+check(table.concat(queue_files(), "|") == shuffled and Mpv:command("get_property", "path") == shuffled_song
+    and item("bitewing_shuffle").checked_func() == true, "resume: same shuffled queue, same song")
+item("bitewing_shuffle").callback() -- off
+sleep(0.3)
+check(table.concat(queue_files(), "|") == table.concat(natural, "|") and Mpv:command("get_property", "path") == shuffled_song,
+    "turning Shuffle off after resuming puts the songs back in order")
+Bitewing.Player:saveState()
+check(Bitewing.Player.queue_settings:readSetting("order") == nil, "not shuffled: no album order saved")
+UIManager.runTasks(); UIManager.tasks = {}
+item("bitewing_playall").callback(); sleep(0.5)
 
 print("== stop + resume where you left off")
 item("bitewing_playall").callback(); sleep(0.5)

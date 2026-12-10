@@ -220,6 +220,9 @@ function Player:playList(paths, index, opts)
         { "set_property", "pause", true },
         { "loadlist", QUEUE_FILE, "replace" },
     })
+    -- The queue in album order: what turning Shuffle off goes back to
+    -- (for a resumed shuffled queue, its saved album order).
+    self.loaded_order = opts.order or paths
     if shuffle and #paths > 1 then
         -- Let mpv shuffle, so turning Shuffle off later puts the songs back in
         -- order. The chosen song goes first.
@@ -348,17 +351,29 @@ end
 
 function Player:resume()
     local q = self:savedQueue()
-    local existing, index, found = {}, 1, false
+    local existing, index, found, here = {}, 1, false, {}
     local wanted = self:get("last_index", 1)
     for i, p in ipairs(q) do
         if lfs.attributes(p, "mode") == "file" then
             table.insert(existing, p)
+            here[p] = true
             if i == wanted then index, found = #existing, true end
         end
     end
     if #existing == 0 then return self:playAll() end
+    -- A shuffled queue also has its album order saved.
+    local order = self.queue_settings:readSetting("order")
+    local album_order
+    if type(order) == "table" and self:shuffleOn() then
+        album_order = {}
+        for _i, p in ipairs(order) do
+            if here[p] then table.insert(album_order, p) end
+        end
+        if #album_order ~= #existing then album_order = nil end
+    end
     return self:playList(existing, index, {
         keep_order = true,
+        order = album_order,
         -- Only seek if the song we stopped in is still there (songs before it
         -- may have been deleted, which shifts its place in the queue).
         start_time = found and self:get("last_time", 0) or 0,
@@ -416,10 +431,42 @@ function Player:setShuffle(on)
             Mpv:command("playlist-shuffle")
             local pos = Mpv:command("get_property", "playlist-pos")
             if type(pos) == "number" and pos > 0 then Mpv:command("playlist-move", pos, 0) end
-        else
+        elseif not self:restoreOrder() then
             Mpv:command("playlist-unshuffle")
         end
     end
+end
+
+--- Puts the queue back in album order around the song that is playing,
+--- which keeps playing. Works for a resumed queue too (mpv's own
+--- playlist-unshuffle only knows about shuffles it did itself), and takes
+--- three commands however long the queue is.
+function Player:restoreOrder()
+    local order = self.loaded_order
+    local p = Mpv:getProperties({ "playlist", "playlist-pos" })
+    if type(order) ~= "table" or not p or type(p.playlist) ~= "table" or #p.playlist ~= #order then return false end
+    local pos = p["playlist-pos"]
+    if type(pos) ~= "number" or pos < 0 then return false end
+    local current = p.playlist[pos + 1].filename
+    local at
+    for i, path in ipairs(order) do
+        if path == current then at = i; break end
+    end
+    if not at then return false end
+    local f = io.open(QUEUE_FILE, "w")
+    if not f then return false end
+    for i, path in ipairs(order) do
+        if i ~= at then f:write(path, "\n") end
+    end
+    f:close()
+    -- playlist-clear keeps the playing song (now first); the others follow
+    -- in album order; then the playing song moves to its place.
+    Mpv:request({
+        { "playlist-clear" },
+        { "loadlist", QUEUE_FILE, "append" },
+        { "playlist-move", 0, at },
+    })
+    return true
 end
 
 function Player:setRepeat(mode)
@@ -443,8 +490,21 @@ function Player:saveState()
     if not p or type(p.playlist) ~= "table" or #p.playlist == 0 then return end
     local q = {}
     for i, e in ipairs(p.playlist) do q[i] = e.filename end
-    if not same_list(q, self.queue_settings:readSetting("queue")) then
+    -- While shuffled, also the album order, so that turning Shuffle off
+    -- after resuming still puts the songs back in order.
+    local order = self.loaded_order
+    if not self:shuffleOn() or type(order) ~= "table" or #order ~= #q or same_list(order, q) then
+        order = nil
+    end
+    local saved_order = self.queue_settings:readSetting("order")
+    if not same_list(q, self.queue_settings:readSetting("queue"))
+            or (order or saved_order) and not same_list(order, saved_order) then
         self.queue_settings:saveSetting("queue", q)
+        if order then
+            self.queue_settings:saveSetting("order", order)
+        else
+            self.queue_settings:delSetting("order")
+        end
         self.queue_settings:flush()
     end
     local index = (p["playlist-pos"] or 0) + 1
