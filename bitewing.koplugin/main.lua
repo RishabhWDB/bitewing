@@ -267,18 +267,20 @@ end
 
 function Player:resume()
     local q = self:get("last_queue") or {}
-    local existing, index = {}, 1
+    local existing, index, found = {}, 1, false
     local wanted = self:get("last_index", 1)
     for i, p in ipairs(q) do
         if lfs.attributes(p, "mode") == "file" then
             table.insert(existing, p)
-            if i == wanted then index = #existing end
+            if i == wanted then index, found = #existing, true end
         end
     end
     if #existing == 0 then return self:playAll() end
     return self:playList(existing, index, {
         keep_order = true,
-        start_time = index == wanted and self:get("last_time", 0) or 0,
+        -- Only seek if the song we stopped in is still there (songs before it
+        -- may have been deleted, which shifts its place in the queue).
+        start_time = found and self:get("last_time", 0) or 0,
     })
 end
 

@@ -213,6 +213,22 @@ UIManager.runTasks()
 item("bitewing_next").callback(); sleep(0.7)
 t = Mpv:command("get_property", "time-pos")
 check(type(t) == "number" and t < 3, "next track after resume starts at 0 (" .. tostring(t) .. ")")
+-- A song earlier in the saved queue was deleted: still resume the right
+-- song at the right spot.
+item("bitewing_prev").callback(); sleep(0.5)
+Mpv:command("seek", 12, "absolute"); sleep(0.5)
+item("bitewing_stop").callback(); sleep(0.5)
+local settings = Bitewing.Player.settings
+local saved_queue = settings:readSetting("last_queue")
+local missing = { "/music/gone.mp3" }
+for _, p in ipairs(saved_queue) do table.insert(missing, p) end
+settings:saveSetting("last_queue", missing)
+settings:saveSetting("last_index", settings:readSetting("last_index") + 1)
+settings:flush()
+item("bitewing_toggle").callback(); sleep(1.5)
+t = Mpv:command("get_property", "time-pos")
+check(now():match("Second Wind") and type(t) == "number" and t >= 11 and t < 16, "resume skips a deleted song and keeps the spot (" .. tostring(t) .. ")")
+UIManager.runTasks()
 
 print("== RG34XXSP shoulder buttons (gptokeyb sends F8..F11)")
 local Event = require("ui/event")
