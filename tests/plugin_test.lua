@@ -313,6 +313,7 @@ tick(100)
 check(not ran("pm%-suspend"), "waits a minute before suspending")
 tick(24)
 check(ran("pm%-suspend") and not exists(Device.pause_file), "then suspends like Knulli would (battery saver released)")
+check(ran("pm%-suspend; batocera%-brightness dispon"), "screen comes back after waking even if the lid-open event is missed")
 hw_event(EV_KEY, KEY_DELETE, 1); tick(1)
 cmds = {}
 hw_event(EV_KEY, KEY_INSERT, 1); tick(1)
@@ -320,6 +321,18 @@ check(ran("pm%-suspend") and not ran("dispoff"), "closing the lid with nothing p
 hw_event(EV_KEY, KEY_DELETE, 1); tick(1)
 check(ran("dispon"), "screen on after waking")
 press("F11"); sleep(0.3)
+
+print("== lid: Knulli set to 'screen off' (mutes the system)")
+local saved_lid = slurp(Device.lid_save)
+local f = io.open(Device.lid_save, "w"); f:write("dispoff 1\n"); f:close()
+cmds = {}
+press("F11"); sleep(0.3)
+hw_event(EV_KEY, KEY_INSERT, 1); tick(1)
+check(ran("setSystemVolume mute") and ran("dispoff"), "lid closed with music paused: screen off + muted, as Knulli would")
+press("F11"); sleep(0.3); tick(4)
+check(ran("setSystemVolume unmute") and now():match("^Playing"), "playing again with the lid shut unmutes")
+hw_event(EV_KEY, KEY_DELETE, 1); tick(1)
+f = io.open(Device.lid_save, "w"); f:write(saved_lid); f:close()
 
 print("== headphones")
 check(now():match("^Playing"), "playing again")

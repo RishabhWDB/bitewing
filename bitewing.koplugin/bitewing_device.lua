@@ -254,8 +254,11 @@ function Device:muteSystem(on)
     self.sh("batocera-audio setSystemVolume " .. (on and "mute" or "unmute") .. " >/dev/null 2>&1 &")
 end
 
-function Device:suspend()
-    self.sh("(pm-is-supported --suspend && pm-suspend) >/dev/null 2>&1 &")
+--- Suspends in the background. With `screen_back_on`, the screen is turned
+--- back on after waking, so a missed lid-open event can't leave it dark.
+function Device:suspend(screen_back_on)
+    local after = screen_back_on and "; batocera-brightness dispon" or ""
+    self.sh("(pm-is-supported --suspend && pm-suspend" .. after .. ") >/dev/null 2>&1 &")
 end
 
 function Device:shutdown()

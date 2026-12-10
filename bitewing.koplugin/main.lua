@@ -451,6 +451,12 @@ function Player:watchTick()
     if Watch.ticks % 4 ~= 0 then return end -- the rest every 2 seconds
     local playing = self:isPlaying()
     Device:keepAwake(playing)
+    if playing and Watch.muted then
+        -- Music was started again (shoulder button) after the lid muted the
+        -- system: make it audible.
+        Device:muteSystem(false)
+        Watch.muted = false
+    end
     if Watch.lid_closed and not Watch.acted then
         if playing then
             Watch.idle = 0
@@ -480,7 +486,8 @@ function Player:lidFallback()
     if mode == "suspend" then
         self:saveState()
         Device:keepAwake(false)
-        Device:suspend()
+        Device:suspend(Watch.screen_off)
+        Watch.screen_off = false
     elseif mode == "dispoff" then
         Device:screenOff()
         Device:muteSystem(true)
