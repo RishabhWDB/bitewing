@@ -35,7 +35,7 @@ to change the song.
 You need Knulli with **KOReader installed from PortMaster**.
 
 1. Download **`Bitewing-*.zip`** from the
-   [latest release](https://github.com/RishabhWDB/bitewing/releases/latest)
+   [Releases page](https://github.com/RishabhWDB/bitewing/releases)
    and unzip it.
 2. Copy **`Install Bitewing.sh`** and the **`bitewing.koplugin`** folder into
    the `ports` folder on your SD card (`/userdata/roms/ports`).
