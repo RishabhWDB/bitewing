@@ -1,0 +1,138 @@
+--[[
+Music library helpers: list folders/tracks, read playlists, natural sorting.
+]]
+
+local lfs = require("libs/libkoreader-lfs")
+
+local Library = {}
+
+Library.AUDIO_EXTS = {
+    mp3 = true, flac = true, ogg = true, oga = true, opus = true, m4a = true,
+    m4b = true, aac = true, wav = true, wma = true, ape = true, wv = true,
+    mpc = true, aif = true, aiff = true, alac = true, mka = true, dsf = true,
+    mod = true, xm = true, s3m = true, it = true,
+}
+Library.PLAYLIST_EXTS = { m3u = true, m3u8 = true, pls = true }
+
+local function ext_of(name)
+    local e = name:match("%.([^./]+)$")
+    return e and e:lower() or ""
+end
+
+function Library.isAudio(name) return Library.AUDIO_EXTS[ext_of(name)] == true end
+function Library.isPlaylist(name) return Library.PLAYLIST_EXTS[ext_of(name)] == true end
+
+function Library.basename(path)
+    return (path:gsub("/+$", ""):match("([^/]+)$")) or path
+end
+
+function Library.dirname(path)
+    local d = path:gsub("/+$", ""):match("^(.*)/[^/]*$")
+    if d == nil or d == "" then return "/" end
+    return d
+end
+
+--- File name without its extension ("01 Song.mp3" -> "01 Song").
+function Library.prettyName(path)
+    local name = Library.basename(path):gsub("%.[^.]+$", "")
+    return name
+end
+
+--- Song name from a file name, without a leading track number
+--- ("01 - Song.mp3" -> "Song"). Used when a file has no title tag.
+function Library.songName(path)
+    local name = Library.prettyName(path)
+    local stripped = name:gsub("^%d+%s*[%.%-_]?%s*", "")
+    if stripped ~= "" and stripped ~= name then return stripped end
+    return name
+end
+
+-- "Track 2" sorts before "Track 10".
+local function natural_key(s)
+    return (s:lower():gsub("%d+", function(d) return string.format("%012d", tonumber(d)) end))
+end
+
+function Library.naturalLess(a, b)
+    local ka, kb = natural_key(a), natural_key(b)
+    if ka == kb then return a < b end
+    return ka < kb
+end
+
+local function is_dir(path) return lfs.attributes(path, "mode") == "directory" end
+function Library.isDir(path) return is_dir(path) end
+function Library.exists(path) return lfs.attributes(path, "mode") ~= nil end
+
+--- Lists one folder: subfolders, tracks and playlists (each naturally sorted).
+function Library.list(dir)
+    local dirs, tracks, playlists = {}, {}, {}
+    local ok, iter, state = pcall(lfs.dir, dir)
+    if not ok then return dirs, tracks, playlists end
+    for name in iter, state do
+        if name:sub(1, 1) ~= "." then
+            local full = dir .. "/" .. name
+            local mode = lfs.attributes(full, "mode")
+            if mode == "directory" then
+                table.insert(dirs, name)
+            elseif mode == "file" then
+                if Library.isAudio(name) then
+                    table.insert(tracks, name)
+                elseif Library.isPlaylist(name) then
+                    table.insert(playlists, name)
+                end
+            end
+        end
+    end
+    table.sort(dirs, Library.naturalLess)
+    table.sort(tracks, Library.naturalLess)
+    table.sort(playlists, Library.naturalLess)
+    return dirs, tracks, playlists
+end
+
+--- All tracks under a folder (its own tracks first, then each subfolder).
+function Library.scan(dir, out, depth)
+    out = out or {}
+    depth = depth or 0
+    if depth > 12 then return out end
+    local dirs, tracks = Library.list(dir)
+    for _, t in ipairs(tracks) do table.insert(out, dir .. "/" .. t) end
+    for _, d in ipairs(dirs) do Library.scan(dir .. "/" .. d, out, depth + 1) end
+    return out
+end
+
+--- Reads an .m3u/.m3u8/.pls playlist into a list of existing file paths.
+function Library.readPlaylist(path)
+    local out = {}
+    local f = io.open(path, "r")
+    if not f then return out end
+    local base = Library.dirname(path)
+    local pls = ext_of(path) == "pls"
+    for line in f:lines() do
+        line = line:gsub("\r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+        local entry
+        if pls then
+            entry = line:match("^[Ff]ile%d+=(.+)$")
+        elseif line ~= "" and line:sub(1, 1) ~= "#" then
+            entry = line
+        end
+        if entry then
+            entry = entry:gsub("\\", "/")
+            if entry:sub(1, 1) ~= "/" then entry = base .. "/" .. entry end
+            if lfs.attributes(entry, "mode") == "file" then
+                table.insert(out, entry)
+            end
+        end
+    end
+    f:close()
+    return out
+end
+
+--- Fisher-Yates shuffle (in place).
+function Library.shuffle(list)
+    for i = #list, 2, -1 do
+        local j = math.random(i)
+        list[i], list[j] = list[j], list[i]
+    end
+    return list
+end
+
+return Library

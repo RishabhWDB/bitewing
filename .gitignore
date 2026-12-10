@@ -1,0 +1,4 @@
+.DS_Store
+tests/.cache/
+tools/screenshots/.cache/
+dist/

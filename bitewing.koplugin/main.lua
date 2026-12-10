@@ -1,0 +1,1028 @@
+--[[
+Bitewing: a music player tab for KOReader.
+
+Adds a "Music" tab to KOReader's top menu (in the reader and in the file
+browser). Music plays through the system's mpv while you read, and stops when
+KOReader closes. Playback position is remembered for next time.
+]]
+
+local ButtonDialog = require("ui/widget/buttondialog")
+local DataStorage = require("datastorage")
+local Dispatcher = require("dispatcher")
+local Event = require("ui/event")
+local InfoMessage = require("ui/widget/infomessage")
+local Key = require("device/key")
+local LuaSettings = require("luasettings")
+local Menu = require("ui/widget/menu")
+local Notification = require("ui/widget/notification")
+local PathChooser = require("ui/widget/pathchooser")
+local SpinWidget = require("ui/widget/spinwidget")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local Library = require("bitewing_library")
+local Mpv = require("bitewing_mpvipc")
+
+local PLUGIN_DIR = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "plugins/bitewing.koplugin"
+local QUEUE_FILE = "/tmp/bitewing-queue.m3u"
+local TAB = "bitewing"
+
+---------------------------------------------------------------------------
+-- Tab icon: KOReader looks icons up by name in resources/icons/mdlight.
+---------------------------------------------------------------------------
+local TAB_ICON = "appbar.music"
+do
+    local target = "resources/icons/mdlight/" .. TAB_ICON .. ".svg"
+    if lfs.attributes(target, "mode") ~= "file" then
+        local src = io.open(PLUGIN_DIR .. "/icons/" .. TAB_ICON .. ".svg", "rb")
+        if src then
+            local data = src:read("*a")
+            src:close()
+            local dst = io.open(target, "wb")
+            if dst then
+                dst:write(data)
+                dst:close()
+            end
+        end
+    end
+    if lfs.attributes(target, "mode") ~= "file" then
+        TAB_ICON = "appbar.tools" -- read-only install: fall back to a stock icon
+    end
+end
+
+---------------------------------------------------------------------------
+-- Add the Music tab to both top menus (reader + file browser), once.
+---------------------------------------------------------------------------
+local TAB_ITEMS = {
+    "bitewing_now",
+    "----------------------------",
+    "bitewing_toggle",
+    "bitewing_next",
+    "bitewing_prev",
+    "bitewing_volume",
+    "----------------------------",
+    "bitewing_browse",
+    "bitewing_playall",
+    "bitewing_shuffleall",
+    "bitewing_queue",
+    "----------------------------",
+    "bitewing_shuffle",
+    "bitewing_repeat",
+    "bitewing_stop",
+    "----------------------------",
+    "bitewing_settings",
+}
+
+local function inject_tab(order)
+    if order[TAB] then return end
+    order[TAB] = TAB_ITEMS
+    local buttons = order["KOMenu:menu_buttons"]
+    local pos = #buttons + 1
+    for i, id in ipairs(buttons) do
+        if id == "main" then pos = i end -- right before the last (main) tab
+    end
+    table.insert(buttons, pos, TAB)
+end
+inject_tab(require("ui/elements/reader_menu_order"))
+inject_tab(require("ui/elements/filemanager_menu_order"))
+
+---------------------------------------------------------------------------
+-- Player: shared by every plugin instance (reader and file browser are
+-- separate instances, but there is only one mpv).
+---------------------------------------------------------------------------
+local Player = {
+    settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/bitewing.lua"),
+    autosave_scheduled = false,
+}
+
+local function default_music_dir()
+    for _i, d in ipairs({ "/userdata/music", "/userdata/roms/music", "/userdata/roms/mpv",
+                         "/mnt/SDCARD/Music", "/storage/roms/music" }) do
+        if Library.isDir(d) then return d end
+    end
+    local home = os.getenv("HOME")
+    if home and Library.isDir(home .. "/Music") then return home .. "/Music" end
+    return "/userdata/music"
+end
+
+function Player:get(key, default) return self.settings:readSetting(key, default) end
+function Player:set(key, value)
+    self.settings:saveSetting(key, value)
+    self.settings:flush()
+end
+
+function Player:musicDir() return self:get("music_dir") or default_music_dir() end
+function Player:volume() return self:get("volume", 70) end
+function Player:shuffleOn() return self:get("shuffle", false) end
+function Player:repeatMode() return self:get("repeat", "all") end
+function Player:resumeOn() return self:get("resume", true) end
+
+function Player:isRunning() return Mpv:isRunning() end
+
+function Player:showError(text)
+    UIManager:show(InfoMessage:new{ text = text, timeout = 4 })
+end
+
+--- Starts mpv if needed. Returns true or shows an error and returns false.
+function Player:ensure()
+    if Mpv:isRunning() then return true end
+    local ok, err = Mpv:start(PLUGIN_DIR, self:volume())
+    if not ok then
+        self:showError(T(_("Could not start the music player.\n\n%1"), err or ""))
+        return false
+    end
+    self:applyRepeat()
+    self:scheduleAutosave()
+    return true
+end
+
+function Player:applyRepeat()
+    local mode = self:repeatMode()
+    Mpv:request({
+        { "set_property", "loop-playlist", mode == "all" and "inf" or "no" },
+        { "set_property", "loop-file", mode == "one" and "inf" or "no" },
+    })
+end
+
+--- Replaces the queue with `paths` and starts playing at `index` (1-based).
+function Player:playList(paths, index, opts)
+    opts = opts or {}
+    if not paths or #paths == 0 then
+        self:showError(T(_("No music found in:\n%1\n\nCopy songs to that folder, or pick another one in Music → Settings."),
+            self:musicDir()))
+        return false
+    end
+    index = index or 1
+    paths = { unpack(paths) }
+    local shuffle = opts.shuffle
+    if shuffle == nil then shuffle = self:shuffleOn() end
+    if shuffle and not opts.keep_order then
+        -- Keep the chosen track first, shuffle the rest.
+        local first = table.remove(paths, index)
+        Library.shuffle(paths)
+        if opts.random_start then
+            table.insert(paths, first)
+            Library.shuffle(paths)
+        else
+            table.insert(paths, 1, first)
+        end
+        index = 1
+    end
+    if not self:ensure() then return false end
+    local f = io.open(QUEUE_FILE, "w")
+    if not f then
+        self:showError(_("Could not write the play queue to /tmp."))
+        return false
+    end
+    for _i, p in ipairs(paths) do f:write(p, "\n") end
+    f:close()
+
+    local start = opts.start_time and opts.start_time > 1 and tostring(math.floor(opts.start_time)) or "none"
+    Mpv:request({
+        { "set_property", "pause", true },
+        { "set_property", "start", start },
+        { "loadlist", QUEUE_FILE, "replace" },
+    })
+    local ok = Mpv:command("playlist-play-index", index - 1)
+    if not ok then Mpv:command("set_property", "playlist-pos", index - 1) end
+    Mpv:command("set_property", "pause", opts.paused == true)
+    if start ~= "none" then
+        -- "start" applies to every file mpv opens; clear it once this one is loaded.
+        UIManager:scheduleIn(3, function() Mpv:command("set_property", "start", "none") end)
+    end
+    self:saveState()
+    return true
+end
+
+function Player:playPath(path, index)
+    if Library.isDir(path) then
+        return self:playList(Library.scan(path), index)
+    elseif Library.isPlaylist(path) then
+        return self:playList(Library.readPlaylist(path), index)
+    end
+    return self:playList({ path }, 1)
+end
+
+function Player:playAll(shuffle)
+    return self:playList(Library.scan(self:musicDir()), 1, { shuffle = shuffle, random_start = shuffle })
+end
+
+--- Status table, or nil when mpv is not running.
+function Player:status()
+    if not Mpv:isRunning() then return nil end
+    local p = Mpv:getProperties({ "idle-active", "pause", "media-title", "metadata", "path",
+        "time-pos", "duration", "playlist-pos", "playlist-count", "volume" })
+    if not p then return nil end
+    local md = {}
+    for k, v in pairs(p.metadata or {}) do md[tostring(k):lower()] = v end
+    local path = p.path
+    local title = md.title
+    if not title or title == "" then
+        title = path and Library.songName(path) or p["media-title"]
+    end
+    local state = "playing"
+    if p["idle-active"] or not path then
+        state = "stopped"
+    elseif p.pause then
+        state = "paused"
+    end
+    return {
+        state = state,
+        title = title or "",
+        artist = md.artist or md.album_artist or md.albumartist or "",
+        album = md.album or "",
+        path = path,
+        position = p["time-pos"],
+        duration = p.duration,
+        index = (p["playlist-pos"] or -1) + 1,
+        count = p["playlist-count"] or 0,
+        volume = p.volume or self:volume(),
+    }
+end
+
+function Player:hasSavedQueue()
+    local q = self:get("last_queue")
+    return type(q) == "table" and #q > 0
+end
+
+function Player:resume()
+    local q = self:get("last_queue") or {}
+    local existing, index = {}, 1
+    local wanted = self:get("last_index", 1)
+    for i, p in ipairs(q) do
+        if lfs.attributes(p, "mode") == "file" then
+            table.insert(existing, p)
+            if i == wanted then index = #existing end
+        end
+    end
+    if #existing == 0 then return self:playAll() end
+    return self:playList(existing, index, {
+        keep_order = true,
+        start_time = index == wanted and self:get("last_time", 0) or 0,
+    })
+end
+
+function Player:toggle()
+    local st = self:status()
+    if not st or st.state == "stopped" then
+        if st and st.count > 0 then
+            return Mpv:command("playlist-play-index", 0) and Mpv:command("set_property", "pause", false)
+        end
+        if self:resumeOn() and self:hasSavedQueue() then return self:resume() end
+        return self:playAll()
+    end
+    Mpv:command("cycle", "pause")
+end
+
+function Player:next()
+    if not self:isRunning() then return self:toggle() end
+    if not Mpv:command("playlist-next") then
+        -- At the end with repeat off: go back to the start.
+        Mpv:command("playlist-play-index", 0)
+    end
+end
+
+function Player:prev()
+    if not self:isRunning() then return self:toggle() end
+    local pos = Mpv:command("get_property", "time-pos")
+    if type(pos) == "number" and pos > 3 then
+        Mpv:command("seek", 0, "absolute")
+    elseif not Mpv:command("playlist-prev") then
+        Mpv:command("seek", 0, "absolute")
+    end
+end
+
+function Player:setVolume(v)
+    v = math.max(0, math.min(100, math.floor(v + 0.5)))
+    self:set("volume", v)
+    if self:isRunning() then Mpv:command("set_property", "volume", v) end
+end
+
+function Player:changeVolume(delta)
+    local st = self:status()
+    self:setVolume((st and st.volume or self:volume()) + delta)
+end
+
+function Player:setShuffle(on)
+    self:set("shuffle", on)
+    local st = self:status()
+    if st and st.count > 1 then
+        Mpv:command(on and "playlist-shuffle" or "playlist-unshuffle")
+    end
+end
+
+function Player:setRepeat(mode)
+    self:set("repeat", mode)
+    if self:isRunning() then self:applyRepeat() end
+end
+
+function Player:saveState()
+    if not Mpv:isRunning() then return end
+    local p = Mpv:getProperties({ "playlist", "playlist-pos", "time-pos" })
+    if not p or type(p.playlist) ~= "table" or #p.playlist == 0 then return end
+    local q = {}
+    for i, e in ipairs(p.playlist) do q[i] = e.filename end
+    self.settings:saveSetting("last_queue", q)
+    self.settings:saveSetting("last_index", (p["playlist-pos"] or 0) + 1)
+    self.settings:saveSetting("last_time", p["time-pos"] or 0)
+    self.settings:flush()
+end
+
+function Player:scheduleAutosave()
+    if self.autosave_scheduled then return end
+    self.autosave_scheduled = true
+    local function tick()
+        if Mpv:isRunning() then
+            self:saveState()
+            UIManager:scheduleIn(20, tick)
+        else
+            self.autosave_scheduled = false
+        end
+    end
+    UIManager:scheduleIn(20, tick)
+end
+
+function Player:stop()
+    self:saveState()
+    Mpv:quit()
+end
+
+---------------------------------------------------------------------------
+-- Formatting helpers
+---------------------------------------------------------------------------
+local function fmt_time(sec)
+    if type(sec) ~= "number" or sec < 0 then return "--:--" end
+    sec = math.floor(sec)
+    if sec >= 3600 then
+        return string.format("%d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60)
+    end
+    return string.format("%d:%02d", sec / 60, sec % 60)
+end
+
+local function now_playing_short(st)
+    if not st or st.state == "stopped" then return _("Nothing playing") end
+    local prefix = st.state == "paused" and _("Paused: ") or _("Playing: ")
+    local line = st.title
+    if st.artist ~= "" then line = line .. " – " .. st.artist end
+    return prefix .. line
+end
+
+local function now_playing_long(st)
+    if not st or st.state == "stopped" then
+        return _("Nothing playing") .. "\n \n" .. _("Press Play to start your music.")
+    end
+    local who = st.artist
+    if st.album ~= "" then who = (who ~= "" and (who .. " — ") or "") .. st.album end
+    if who == "" then who = " " end
+    local state = st.state == "paused" and _("Paused") or _("Playing")
+    local info = T(_("%1  %2 / %3  ·  track %4 of %5  ·  vol %6%"),
+        state, fmt_time(st.position), fmt_time(st.duration), st.index, st.count, math.floor(st.volume or 0))
+    return st.title .. "\n" .. who .. "\n" .. info
+end
+
+local REPEAT_LABEL = { off = _("Off"), all = _("All songs"), one = _("Current song") }
+local REPEAT_NEXT = { off = "all", all = "one", one = "off" }
+
+---------------------------------------------------------------------------
+-- RG34XXSP buttons
+--
+-- PortMaster's gptokeyb turns the gamepad into keyboard keys. Our installer
+-- makes L1 / R1 / L2 / R2 send F8 / F9 / F10 / F11 (they used to send
+-- Left / Right). Here those four keys become music buttons everywhere in
+-- KOReader. To keep sideways navigation, the d-pad's left/right (F6/F7,
+-- KOReader's "page" keys) moves focus sideways whenever the focused row has
+-- something to the left or right (dialog buttons, the top-menu tabs, the
+-- keyboard); otherwise it keeps turning pages, as before.
+---------------------------------------------------------------------------
+local SHOULDER_KEYS = { F8 = "L1", F9 = "R1", F10 = "L2", F11 = "R2" }
+local SHOULDER_ORDER = { "L1", "R1", "L2", "R2" }
+local SHOULDER_DEFAULTS = { L1 = "prev", R1 = "next", L2 = "panel", R2 = "toggle" }
+local ACTIONS = {
+    { id = "prev",    label = _("Previous song"),          short = _("previous") },
+    { id = "next",    label = _("Next song"),              short = _("next") },
+    { id = "toggle",  label = _("Play / pause"),           short = _("play/pause") },
+    { id = "panel",   label = _("Show / hide music panel"), short = _("music panel") },
+    { id = "volup",   label = _("Volume up"),              short = _("volume +") },
+    { id = "voldown", label = _("Volume down"),            short = _("volume −") },
+    { id = "none",    label = _("Nothing"),                short = nil },
+}
+local ACTION_BY_ID = {}
+for _i, a in ipairs(ACTIONS) do ACTION_BY_ID[a.id] = a end
+
+function Player:shoulderAction(button)
+    local map = self:get("shoulder_map") or {}
+    return map[button] or SHOULDER_DEFAULTS[button]
+end
+
+function Player:setShoulderAction(button, action)
+    local map = {}
+    for k, v in pairs(self:get("shoulder_map") or {}) do map[k] = v end
+    map[button] = action
+    self:set("shoulder_map", map)
+end
+
+--- Which button (if any) does `action`, e.g. "R1".
+local function button_for(action)
+    for _i, b in ipairs(SHOULDER_ORDER) do
+        if Player:shoulderAction(b) == action then return b end
+    end
+end
+
+--- "Next song" -> "Next song (R1)"
+local function with_button(text, action)
+    local b = button_for(action)
+    return b and (text .. " (" .. b .. ")") or text
+end
+
+local Buttons = {
+    plugin = nil, -- the live plugin instance (reader or file browser)
+    panel = nil,  -- the music panel, while it is open
+}
+
+local function window_stack()
+    return UIManager._window_stack or {}
+end
+
+local function top_widget()
+    local stack = window_stack()
+    for i = #stack, 1, -1 do
+        local w = stack[i].widget
+        if not w.toast then return w end
+    end
+end
+
+local function is_shown(widget)
+    if not widget then return false end
+    for _i, entry in ipairs(window_stack()) do
+        if entry.widget == widget then return true end
+    end
+    return false
+end
+
+-- Finds the focus-managed widget inside a shown window (dialogs are often
+-- wrapped in a container or two), and tells whether its focused row has
+-- more than one thing in it.
+local function wants_sideways(w, depth)
+    depth = depth or 0
+    if type(w) ~= "table" or depth > 3 then return false end
+    if type(w.layout) == "table" and type(w.selected) == "table" then
+        local row = w.layout[w.selected.y]
+        return type(row) == "table" and #row > 1
+    end
+    return wants_sideways(w[1], depth + 1)
+end
+
+local function is_reader_or_browser(w)
+    local ok_r, ReaderUI = pcall(require, "apps/reader/readerui")
+    if ok_r and ReaderUI.instance and w == ReaderUI.instance then return true end
+    local ok_f, FileManager = pcall(require, "apps/filemanager/filemanager")
+    if ok_f and FileManager.instance and w == FileManager.instance then return true end
+    return false
+end
+
+function Buttons:run(action)
+    if action == "none" then return end
+    if action == "panel" then
+        if is_shown(self.last_toast) then UIManager:close(self.last_toast) end
+        if is_shown(self.panel) then
+            UIManager:close(self.panel)
+            self.panel = nil
+        elseif self.plugin then
+            self.plugin:showNowPlaying()
+        end
+        return
+    end
+    if action == "toggle" then Player:toggle()
+    elseif action == "next" then Player:next()
+    elseif action == "prev" then Player:prev()
+    elseif action == "volup" then Player:changeVolume(5)
+    elseif action == "voldown" then Player:changeVolume(-5)
+    end
+    if is_shown(self.panel) then
+        if self.refresh_panel then self.refresh_panel() end
+    elseif Player:get("popups", true) then
+        if action == "volup" or action == "voldown" then
+            self:toast(T(_("Music volume: %1%"), Player:volume()), 1.5)
+        else
+            -- Give mpv a moment to open the new song before reading its name.
+            UIManager:scheduleIn(0.35, function()
+                self:toast(now_playing_short(Player:status()), 2.5)
+            end)
+        end
+    end
+end
+
+-- One small KOReader notification at a time: a new one replaces the last.
+function Buttons:toast(text, timeout)
+    if is_shown(self.last_toast) then UIManager:close(self.last_toast) end
+    self.last_toast = Notification:new{ text = text, timeout = timeout }
+    UIManager:show(self.last_toast)
+end
+
+if not UIManager._bitewing_keys then
+    UIManager._bitewing_keys = true
+    local orig_sendEvent = UIManager.sendEvent
+    UIManager.sendEvent = function(self, event)
+        local h = type(event) == "table" and event.handler
+        if h == "onKeyPress" or h == "onKeyRepeat" then
+            local key = event.args and event.args[1]
+            local name = type(key) == "table" and key.key
+            local button = name and SHOULDER_KEYS[name]
+            if button then
+                -- Music button: never reaches KOReader. Holding it doesn't repeat.
+                if h == "onKeyPress" then
+                    local ok, err = pcall(Buttons.run, Buttons, Player:shoulderAction(button))
+                    if not ok then logger.warn("Bitewing: button action failed:", err) end
+                end
+                return true
+            end
+            if (name == "LPgBack" or name == "LPgFwd") and Player:get("dpad_sideways", true) then
+                local w = top_widget()
+                if w and not is_reader_or_browser(w) and wants_sideways(w) then
+                    event = Event:new(h == "onKeyPress" and "KeyPress" or "KeyRepeat",
+                        Key:new(name == "LPgBack" and "Left" or "Right", key.modifiers or {}))
+                end
+            end
+        end
+        return orig_sendEvent(self, event)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Plugin (one instance per reader / file browser)
+---------------------------------------------------------------------------
+local Bitewing = WidgetContainer:extend{
+    name = "bitewing",
+    is_doc_only = false,
+}
+
+function Bitewing:init()
+    Buttons.plugin = self
+    self:onDispatcherRegisterActions()
+    self.ui.menu:registerToMainMenu(self)
+    if not Player:get("welcome_shown") then
+        UIManager:scheduleIn(1, function()
+            if Player:get("welcome_shown") then return end
+            Player:set("welcome_shown", true)
+            self:showHelp(true)
+        end)
+    end
+end
+
+function Bitewing:onCloseWidget()
+    if Buttons.plugin == self then Buttons.plugin = nil end
+end
+
+function Bitewing:onDispatcherRegisterActions()
+    Dispatcher:registerAction("bitewing_toggle",
+        { category = "none", event = "BitewingToggle", title = _("Music: play / pause"), general = true })
+    Dispatcher:registerAction("bitewing_next",
+        { category = "none", event = "BitewingNext", title = _("Music: next song"), general = true })
+    Dispatcher:registerAction("bitewing_prev",
+        { category = "none", event = "BitewingPrev", title = _("Music: previous song"), general = true })
+    Dispatcher:registerAction("bitewing_volup",
+        { category = "none", event = "BitewingVolUp", title = _("Music: volume up"), general = true })
+    Dispatcher:registerAction("bitewing_voldown",
+        { category = "none", event = "BitewingVolDown", title = _("Music: volume down"), general = true })
+    Dispatcher:registerAction("bitewing_nowplaying",
+        { category = "none", event = "BitewingNowPlaying", title = _("Music: show music panel"), general = true, separator = true })
+end
+
+function Bitewing:onBitewingToggle() Buttons:run("toggle"); return true end
+function Bitewing:onBitewingNext() Buttons:run("next"); return true end
+function Bitewing:onBitewingPrev() Buttons:run("prev"); return true end
+function Bitewing:onBitewingVolUp() Buttons:run("volup"); return true end
+function Bitewing:onBitewingVolDown() Buttons:run("voldown"); return true end
+function Bitewing:onBitewingNowPlaying() self:showNowPlaying(); return true end
+
+-- Save the position when KOReader exits, restarts or the device sleeps.
+-- (mpv itself is stopped by its watchdog as soon as KOReader's process ends.)
+function Bitewing:onExit()
+    Player:stop()
+end
+function Bitewing:onRestart()
+    Player:stop()
+end
+function Bitewing:onSuspend()
+    Player:saveState()
+end
+
+function Bitewing:showHelp(first_time)
+    local lines = {}
+    for _i, b in ipairs(SHOULDER_ORDER) do
+        local a = ACTION_BY_ID[Player:shoulderAction(b)]
+        if a and a.id ~= "none" then table.insert(lines, "• " .. b .. ": " .. a.label) end
+    end
+    UIManager:show(InfoMessage:new{
+        text = (first_time and (_("Bitewing is ready.") .. "\n\n") or "")
+            .. T(_("Put your songs in %1. Each folder shows up as an album."), Player:musicDir()) .. "\n\n"
+            .. _("Shoulder buttons, anywhere in KOReader:") .. "\n"
+            .. table.concat(lines, "\n") .. "\n\n"
+            .. _("Everything else is in the Music tab of the top menu (Start button)."),
+    })
+end
+
+---------------------------------------------------------------------------
+-- Music tab
+---------------------------------------------------------------------------
+function Bitewing:addToMainMenu(menu_items)
+    menu_items[TAB] = { icon = TAB_ICON, text = _("Music") }
+
+    local function refresh(touchmenu_instance)
+        if touchmenu_instance then touchmenu_instance:updateItems() end
+    end
+
+    menu_items.bitewing_now = {
+        text_func = function() return now_playing_short(Player:status()) end,
+        callback = function() self:showNowPlaying() end,
+    }
+    menu_items.bitewing_toggle = {
+        text_func = function()
+            local st = Player:status()
+            local label = (st and st.state == "playing") and _("Pause") or _("Play")
+            return with_button(label, "toggle")
+        end,
+        keep_menu_open = true,
+        callback = function(tm) Player:toggle(); refresh(tm) end,
+    }
+    menu_items.bitewing_next = {
+        text_func = function() return with_button(_("Next song"), "next") end,
+        keep_menu_open = true,
+        callback = function(tm) Player:next(); refresh(tm) end,
+    }
+    menu_items.bitewing_prev = {
+        text_func = function() return with_button(_("Previous song"), "prev") end,
+        keep_menu_open = true,
+        callback = function(tm) Player:prev(); refresh(tm) end,
+    }
+    menu_items.bitewing_volume = {
+        text_func = function() return T(_("Volume: %1%"), Player:volume()) end,
+        keep_menu_open = true,
+        callback = function(tm)
+            UIManager:show(SpinWidget:new{
+                title_text = _("Music volume"),
+                value = Player:volume(),
+                value_min = 0,
+                value_max = 100,
+                value_step = 5,
+                value_hold_step = 20,
+                unit = "%",
+                default_value = 70,
+                callback = function(spin)
+                    Player:setVolume(spin.value)
+                    refresh(tm)
+                end,
+            })
+        end,
+    }
+    menu_items.bitewing_browse = {
+        text = _("Browse music"),
+        callback = function() self:showBrowser(Player:musicDir()) end,
+    }
+    menu_items.bitewing_playall = {
+        text = _("Play all songs"),
+        keep_menu_open = true,
+        callback = function(tm) Player:playAll(false); refresh(tm) end,
+    }
+    menu_items.bitewing_shuffleall = {
+        text = _("Shuffle all songs"),
+        keep_menu_open = true,
+        callback = function(tm) Player:playAll(true); refresh(tm) end,
+    }
+    menu_items.bitewing_queue = {
+        text = _("Up next"),
+        callback = function() self:showQueue() end,
+    }
+    menu_items.bitewing_shuffle = {
+        text = _("Shuffle"),
+        checked_func = function() return Player:shuffleOn() end,
+        keep_menu_open = true,
+        callback = function() Player:setShuffle(not Player:shuffleOn()) end,
+    }
+    menu_items.bitewing_repeat = {
+        text_func = function() return T(_("Repeat: %1"), REPEAT_LABEL[Player:repeatMode()] or Player:repeatMode()) end,
+        sub_item_table = {
+            { text = REPEAT_LABEL.all, radio = true, checked_func = function() return Player:repeatMode() == "all" end,
+              callback = function() Player:setRepeat("all") end },
+            { text = REPEAT_LABEL.one, radio = true, checked_func = function() return Player:repeatMode() == "one" end,
+              callback = function() Player:setRepeat("one") end },
+            { text = REPEAT_LABEL.off, radio = true, checked_func = function() return Player:repeatMode() == "off" end,
+              callback = function() Player:setRepeat("off") end },
+        },
+    }
+    menu_items.bitewing_stop = {
+        text = _("Stop music"),
+        enabled_func = function() return Player:isRunning() end,
+        keep_menu_open = true,
+        callback = function(tm) Player:stop(); refresh(tm) end,
+    }
+
+    local function shoulder_menu(button)
+        local sub = {}
+        for _i, a in ipairs(ACTIONS) do
+            table.insert(sub, {
+                text = a.label,
+                radio = true,
+                checked_func = function() return Player:shoulderAction(button) == a.id end,
+                callback = function() Player:setShoulderAction(button, a.id) end,
+            })
+        end
+        return {
+            text_func = function()
+                local a = ACTION_BY_ID[Player:shoulderAction(button)]
+                return T(_("%1: %2"), button, a and a.label or "")
+            end,
+            sub_item_table = sub,
+        }
+    end
+
+    menu_items.bitewing_settings = {
+        text = _("Music settings"),
+        sub_item_table = {
+            {
+                text_func = function() return T(_("Music folder: %1"), Player:musicDir()) end,
+                keep_menu_open = true,
+                callback = function(tm) self:chooseMusicDir(tm) end,
+            },
+            {
+                text = _("Resume where I left off"),
+                checked_func = function() return Player:resumeOn() end,
+                callback = function() Player:set("resume", not Player:resumeOn()) end,
+                separator = true,
+            },
+            {
+                text = _("Shoulder buttons"),
+                sub_item_table = {
+                    shoulder_menu("L1"),
+                    shoulder_menu("R1"),
+                    shoulder_menu("L2"),
+                    shoulder_menu("R2"),
+                    {
+                        text = _("Reset to defaults"),
+                        separator = true,
+                        keep_menu_open = true,
+                        callback = function(tm) Player:set("shoulder_map", nil); refresh(tm) end,
+                    },
+                },
+            },
+            {
+                text = _("Show song name when a button is pressed"),
+                checked_func = function() return Player:get("popups", true) end,
+                callback = function() Player:set("popups", not Player:get("popups", true)) end,
+            },
+            {
+                text = _("D-pad left/right also moves between buttons"),
+                help_text = _("With this on, the d-pad's left and right move between buttons in dialogs, menu tabs and the keyboard (the shoulder buttons used to do this). In books and lists they still turn pages."),
+                checked_func = function() return Player:get("dpad_sideways", true) end,
+                callback = function() Player:set("dpad_sideways", not Player:get("dpad_sideways", true)) end,
+                separator = true,
+            },
+            {
+                text = _("How to use Bitewing"),
+                keep_menu_open = true,
+                callback = function() self:showHelp(false) end,
+            },
+        },
+    }
+end
+
+function Bitewing:chooseMusicDir(touchmenu_instance)
+    local start = Player:musicDir()
+    if not Library.isDir(start) then start = Library.isDir("/userdata") and "/userdata" or "/" end
+    UIManager:show(PathChooser:new{
+        select_directory = true,
+        select_file = false,
+        show_files = false,
+        path = start,
+        onConfirm = function(path)
+            Player:set("music_dir", path)
+            if touchmenu_instance then touchmenu_instance:updateItems() end
+        end,
+    })
+end
+
+---------------------------------------------------------------------------
+-- Music panel (a regular KOReader button dialog)
+---------------------------------------------------------------------------
+local function panel_text(st)
+    local text = now_playing_long(st)
+    local hints = {}
+    for _i, b in ipairs(SHOULDER_ORDER) do
+        local a = ACTION_BY_ID[Player:shoulderAction(b)]
+        if a and a.short then table.insert(hints, b .. " " .. a.short) end
+    end
+    -- Two hints per line so they never wrap mid-hint.
+    local lines = {}
+    for i = 1, #hints, 2 do
+        table.insert(lines, hints[i + 1] and (hints[i] .. "   ·   " .. hints[i + 1]) or hints[i])
+    end
+    if #lines > 0 then text = text .. "\n\n" .. table.concat(lines, "\n") end
+    return text
+end
+
+function Bitewing:showNowPlaying(selected)
+    local dialog
+    local function reopen()
+        if not is_shown(dialog) then return end
+        local sel = dialog.selected and { x = dialog.selected.x, y = dialog.selected.y }
+        UIManager:close(dialog)
+        self:showNowPlaying(sel)
+    end
+    local function act(fn)
+        return function()
+            fn()
+            -- Give mpv a moment to switch songs before redrawing.
+            UIManager:scheduleIn(0.3, reopen)
+        end
+    end
+    local function close() UIManager:close(dialog) end
+
+    local st = Player:status()
+    dialog = ButtonDialog:new{
+        title = panel_text(st),
+        title_align = "center",
+        -- Start on Play/Pause so A works straight away.
+        selected = selected or { x = 2, y = 1 },
+        tap_close_callback = function() if Buttons.panel == dialog then Buttons.panel = nil end end,
+        buttons = {
+            {
+                { text = _("Previous"), callback = act(function() Player:prev() end) },
+                { text = (st and st.state == "playing") and _("Pause") or _("Play"),
+                  callback = act(function() Player:toggle() end) },
+                { text = _("Next"), callback = act(function() Player:next() end) },
+            },
+            {
+                { text = _("Volume −"), callback = act(function() Player:changeVolume(-5) end) },
+                { text = _("Volume +"), callback = act(function() Player:changeVolume(5) end) },
+            },
+            {
+                { text = Player:shuffleOn() and _("Shuffle: on") or _("Shuffle: off"),
+                  callback = act(function() Player:setShuffle(not Player:shuffleOn()) end) },
+                { text = T(_("Repeat: %1"), REPEAT_LABEL[Player:repeatMode()] or ""),
+                  callback = act(function() Player:setRepeat(REPEAT_NEXT[Player:repeatMode()] or "all") end) },
+            },
+            {
+                { text = _("Up next"), callback = function() close(); self:showQueue() end },
+                { text = _("Browse music"), callback = function() close(); self:showBrowser(Player:musicDir()) end },
+                { text = _("Close"), callback = close },
+            },
+        },
+    }
+    Buttons.panel = dialog
+    Buttons.refresh_panel = function() UIManager:scheduleIn(0.3, reopen) end
+    UIManager:show(dialog)
+
+    -- Keep the time and song name current while the panel is open.
+    local last = panel_text(st)
+    local function tick()
+        if not is_shown(dialog) then return end
+        if panel_text(Player:status()) ~= last then
+            reopen()
+        else
+            UIManager:scheduleIn(1, tick)
+        end
+    end
+    UIManager:scheduleIn(1, tick)
+end
+
+---------------------------------------------------------------------------
+-- Library browser: a regular KOReader list, like the file browser.
+---------------------------------------------------------------------------
+function Bitewing:folderTitle(dir)
+    local root = Player:musicDir():gsub("/+$", "")
+    if dir == root then return _("Music") end
+    local rel = dir:sub(#root + 2)
+    if dir:sub(1, #root + 1) ~= root .. "/" then rel = Library.basename(dir) end
+    return _("Music") .. "/" .. rel
+end
+
+function Bitewing:buildFolderItems(menu, dir)
+    local items = {}
+    local dirs, tracks, playlists = Library.list(dir)
+
+    local function open_dir(path)
+        return function()
+            menu.item_table.title = menu.title
+            table.insert(menu.item_table_stack, menu.item_table)
+            menu:switchItemTable(self:folderTitle(path), self:buildFolderItems(menu, path))
+        end
+    end
+    local function play_and_close(fn)
+        return function()
+            if fn() ~= false then UIManager:close(menu) end
+        end
+    end
+
+    if #dirs > 0 or #tracks > 0 then
+        table.insert(items, {
+            text = _("Play all"),
+            bold = true,
+            callback = play_and_close(function() return Player:playList(Library.scan(dir), 1, { shuffle = false }) end),
+        })
+        table.insert(items, {
+            text = _("Shuffle all"),
+            bold = true,
+            callback = play_and_close(function()
+                return Player:playList(Library.scan(dir), 1, { shuffle = true, random_start = true })
+            end),
+        })
+    end
+    for _i, d in ipairs(dirs) do
+        local path = dir .. "/" .. d
+        local sub_dirs, sub_tracks, sub_playlists = Library.list(path)
+        table.insert(items, {
+            text = d .. "/",
+            mandatory = tostring(#sub_dirs + #sub_tracks + #sub_playlists),
+            callback = open_dir(path),
+        })
+    end
+    for _i, pl in ipairs(playlists) do
+        local path = dir .. "/" .. pl
+        table.insert(items, {
+            text = pl,
+            mandatory = _("playlist"),
+            callback = play_and_close(function() return Player:playPath(path) end),
+        })
+    end
+    local full = {}
+    for i, t in ipairs(tracks) do full[i] = dir .. "/" .. t end
+    for i, t in ipairs(tracks) do
+        table.insert(items, {
+            text = Library.prettyName(t),
+            mandatory = (t:match("%.([^.]+)$") or ""):lower(),
+            callback = play_and_close(function() return Player:playList(full, i, { shuffle = false }) end),
+        })
+    end
+    if #items == 0 then
+        table.insert(items, { text = _("No songs here"), select_enabled = false })
+    end
+    return items
+end
+
+function Bitewing:showBrowser(dir)
+    if not Library.isDir(dir) then
+        UIManager:show(InfoMessage:new{
+            text = T(_("Music folder not found:\n%1\n\nCreate it and copy your songs there, or choose another folder in Music settings."), dir),
+        })
+        return
+    end
+    local menu
+    menu = Menu:new{
+        title = self:folderTitle(dir),
+        item_table = {},
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        single_line = true,
+        is_enable_shortcut = false, -- like KOReader's file browser
+    }
+    menu:switchItemTable(nil, self:buildFolderItems(menu, dir))
+    UIManager:show(menu)
+end
+
+---------------------------------------------------------------------------
+-- Up next
+---------------------------------------------------------------------------
+function Bitewing:showQueue()
+    local p = Player:isRunning() and Mpv:getProperties({ "playlist" })
+    local list = p and p.playlist
+    if type(list) ~= "table" or #list == 0 then
+        UIManager:show(InfoMessage:new{ text = _("Nothing queued yet. Use Browse music or Play all songs."), timeout = 3 })
+        return
+    end
+    local menu
+    local items = {}
+    local current = 1
+    for i, e in ipairs(list) do
+        local name = (e.title and e.title ~= "") and e.title or Library.songName(e.filename or "")
+        local is_current = e.current or e.playing
+        if is_current then current = i end
+        table.insert(items, {
+            text = string.format("%d. %s", i, name),
+            bold = is_current and true or nil,
+            mandatory = is_current and _("now playing") or nil,
+            callback = function()
+                Mpv:command("playlist-play-index", i - 1)
+                Mpv:command("set_property", "pause", false)
+                UIManager:close(menu)
+            end,
+        })
+    end
+    menu = Menu:new{
+        title = T(_("Up next (%1 songs)"), #list),
+        item_table = items,
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        single_line = true,
+        is_enable_shortcut = false, -- like KOReader's file browser
+    }
+    UIManager:show(menu)
+    menu:switchItemTable(nil, items, current)
+end
+
+return Bitewing
