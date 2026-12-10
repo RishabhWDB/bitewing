@@ -1407,6 +1407,10 @@ function Bitewing:showAlbums()
         root = music
         albums = Library.albums(root)
     end
+    if #albums == 0 and Library.isAlbumDir(root) then
+        -- The music folder is one album (its songs, no album folders).
+        albums = { { path = root, name = Library.basename(root), count = #Library.albumTracks(root) } }
+    end
     local menu
     local items = {}
     local function open_album(a)

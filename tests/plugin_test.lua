@@ -203,6 +203,15 @@ check(dm.item_table[1].text == "Play album" and #dm.item_table == 5 and dm.item_
     "the album lists every disc's songs in order (no CD/Scans folders)")
 UIManager:close(dm)
 
+-- Music folder pointed straight at one album.
+Bitewing.Player:set("music_dir", "/music/Albums/Album A")
+plugin:showAlbums()
+local one = UIManager.last()
+check(one.title == "Albums (1)" and one.item_table[1].text == "Album A" and one.item_table[1].mandatory == "2 songs",
+    "a music folder that is itself an album shows as that album: " .. tostring(one.title))
+UIManager:close(one)
+Bitewing.Player:set("music_dir", "/music")
+
 print("== browser")
 plugin:showBrowser("/music")
 local m = UIManager.last()
