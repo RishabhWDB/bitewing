@@ -197,6 +197,26 @@ check(Mpv:command("get_property", "loop-file") == false and Mpv:command("get_pro
 rep.sub_item_table[1].callback()
 item("bitewing_shuffleall").callback(); sleep(0.5)
 check(now():match("^Playing"), "shuffle all plays: " .. now())
+check(item("bitewing_shuffle").checked_func() == true, "Shuffle all turns the Shuffle setting on")
+local function queue_files()
+    local out = {}
+    for i, e in ipairs(Mpv:command("get_property", "playlist")) do out[i] = e.filename end
+    return out
+end
+local natural = Library.scan("/music")
+local playing_before = Mpv:command("get_property", "path")
+check(Mpv:command("get_property", "playlist-pos") == 0, "shuffled queue starts at the top")
+item("bitewing_shuffle").callback() -- off
+sleep(0.3)
+check(table.concat(queue_files(), "|") == table.concat(natural, "|"), "turning Shuffle off puts the songs back in order")
+check(Mpv:command("get_property", "path") == playing_before, "and the current song keeps playing")
+item("bitewing_shuffle").callback() -- on again, mid-song
+sleep(0.3)
+check(Mpv:command("get_property", "playlist-pos") == 0 and Mpv:command("get_property", "path") == playing_before,
+    "turning Shuffle on keeps the song and puts it first, so every other song comes up next")
+item("bitewing_playall").callback(); sleep(0.5)
+check(item("bitewing_shuffle").checked_func() == false and table.concat(queue_files(), "|") == table.concat(natural, "|"),
+    "Play all turns Shuffle off and plays in order")
 
 print("== stop + resume where you left off")
 item("bitewing_playall").callback(); sleep(0.5)

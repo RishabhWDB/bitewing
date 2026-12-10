@@ -159,6 +159,8 @@ function Player:applyRepeat()
 end
 
 --- Replaces the queue with `paths` and starts playing at `index` (1-based).
+--- opts.shuffle: true/false to choose (and remember) shuffle, nil to follow
+--- the Shuffle setting. opts.keep_order: play `paths` exactly as given.
 function Player:playList(paths, index, opts)
     opts = opts or {}
     if not paths or #paths == 0 then
@@ -167,20 +169,15 @@ function Player:playList(paths, index, opts)
         return false
     end
     index = index or 1
-    paths = { unpack(paths) }
     local shuffle = opts.shuffle
-    if shuffle == nil then shuffle = self:shuffleOn() end
-    if shuffle and not opts.keep_order then
-        -- Keep the chosen track first, shuffle the rest.
-        local first = table.remove(paths, index)
-        Library.shuffle(paths)
-        if opts.random_start then
-            table.insert(paths, first)
-            Library.shuffle(paths)
-        else
-            table.insert(paths, 1, first)
-        end
-        index = 1
+    if opts.keep_order then
+        shuffle = false
+    elseif shuffle == nil then
+        shuffle = self:shuffleOn()
+    else
+        -- "Play album" / "Shuffle album": the Shuffle setting follows, so the
+        -- panel and the menu always show what is really happening.
+        self:set("shuffle", shuffle)
     end
     if not self:ensure() then return false end
     local f = io.open(QUEUE_FILE, "w")
@@ -197,6 +194,21 @@ function Player:playList(paths, index, opts)
         { "set_property", "start", start },
         { "loadlist", QUEUE_FILE, "replace" },
     })
+    if shuffle and #paths > 1 then
+        -- Let mpv shuffle, so turning Shuffle off later puts the songs back in
+        -- order. The chosen song goes first.
+        Mpv:command("playlist-shuffle")
+        if not opts.random_start then
+            local p = Mpv:getProperties({ "playlist" })
+            for i, e in ipairs(p and p.playlist or {}) do
+                if e.filename == paths[index] then
+                    if i > 1 then Mpv:command("playlist-move", i - 1, 0) end
+                    break
+                end
+            end
+        end
+        index = 1
+    end
     local ok = Mpv:command("playlist-play-index", index - 1)
     if not ok then Mpv:command("set_property", "playlist-pos", index - 1) end
     Mpv:command("set_property", "pause", opts.paused == true)
@@ -329,7 +341,15 @@ function Player:setShuffle(on)
     self:set("shuffle", on)
     local st = self:status()
     if st and st.count > 1 then
-        Mpv:command(on and "playlist-shuffle" or "playlist-unshuffle")
+        if on then
+            -- Shuffle, then put the current song first so every other song
+            -- still comes up next (even with Repeat off).
+            Mpv:command("playlist-shuffle")
+            local pos = Mpv:command("get_property", "playlist-pos")
+            if type(pos) == "number" and pos > 0 then Mpv:command("playlist-move", pos, 0) end
+        else
+            Mpv:command("playlist-unshuffle")
+        end
     end
 end
 
@@ -1146,7 +1166,8 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
         table.insert(items, {
             text = is_album and string.format("%d. %s", i, Library.songName(t)) or Library.prettyName(t),
             mandatory = (t:match("%.([^.]+)$") or ""):lower(),
-            callback = play_and_close(function() return Player:playList(full, i, { shuffle = false }) end),
+            -- Starts at this song; follows the Shuffle setting for the rest.
+            callback = play_and_close(function() return Player:playList(full, i) end),
         })
     end
     if #items == 0 then
