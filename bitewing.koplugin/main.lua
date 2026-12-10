@@ -1164,7 +1164,7 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
     for i, t in ipairs(tracks) do full[i] = dir .. "/" .. t end
     for i, t in ipairs(tracks) do
         table.insert(items, {
-            text = is_album and string.format("%d. %s", i, Library.songName(t)) or Library.prettyName(t),
+            text = is_album and string.format("%d. %s", i, Library.songName(full[i])) or Library.prettyName(t),
             mandatory = (t:match("%.([^.]+)$") or ""):lower(),
             -- Starts at this song; follows the Shuffle setting for the rest.
             callback = play_and_close(function() return Player:playList(full, i) end),
@@ -1177,6 +1177,7 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
 end
 
 function Bitewing:showBrowser(dir)
+    Library.clearCache()
     if not Library.isDir(dir) then
         UIManager:show(InfoMessage:new{
             text = T(_("Music folder not found:\n%1\n\nCreate it and copy your songs there, or choose another folder in Music settings."), dir),
@@ -1202,6 +1203,7 @@ end
 -- one). Picking one opens its songs; "Play album" plays it as a playlist.
 ---------------------------------------------------------------------------
 function Bitewing:showAlbums()
+    Library.clearCache()
     local music = Player:musicDir()
     if not Library.isDir(music) then return self:showBrowser(music) end
     local root = Library.albumsRoot(music)

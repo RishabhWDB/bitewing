@@ -38,12 +38,39 @@ function Library.prettyName(path)
     return name
 end
 
---- Song name from a file name, without a leading track number
---- ("01 - Song.mp3" -> "Song", "1-03 Song.flac" -> "Song").
+-- Folders where most songs start with a number: there a leading number is
+-- a track number even without a separator ("7 Intro.mp3"). Cached; the
+-- browser clears the cache whenever it opens.
+local numbered_cache = {}
+function Library.clearCache() numbered_cache = {} end
+
+local function folder_is_numbered(dir)
+    local v = numbered_cache[dir]
+    if v == nil then
+        local _d, tracks = Library.list(dir)
+        local n = 0
+        for _, t in ipairs(tracks) do
+            if t:match("^%d") then n = n + 1 end
+        end
+        v = #tracks >= 2 and n >= #tracks * 0.75
+        numbered_cache[dir] = v
+    end
+    return v
+end
+
+--- Song name from a file's path, without its track number:
+---   "01 Song.mp3", "01 - Song.mp3", "1. Song.mp3", "1-03 Song.flac" -> "Song".
+--- A number that is part of the title stays ("99 Luftballons.mp3"), unless
+--- the folder's songs are numbered that way ("7 Intro.mp3" next to
+--- "8 Outro.mp3").
 function Library.songName(path)
     local name = Library.prettyName(path)
-    local stripped = name:gsub("^%d+%-%d+%s*[%.%-_]?%s*", "") -- disc-track
-    if stripped == name then stripped = name:gsub("^%d+%s*[%.%-_]?%s*", "") end
+    local stripped = name:gsub("^%d+%-%d+%s*[%.%-_]%s*", "")             -- "1-03 - Song"
+    if stripped == name then stripped = name:gsub("^%d+%-%d+%s+", "") end -- "1-03 Song"
+    if stripped == name then stripped = name:gsub("^%d+%s*[%.%-_]%s*", "") end -- "01 - Song", "1. Song"
+    if stripped == name and (name:match("^0%d") or folder_is_numbered(Library.dirname(path))) then
+        stripped = name:gsub("^%d+%s+", "")                               -- "01 Song", "7 Song"
+    end
     if stripped ~= "" and stripped ~= name then return stripped end
     return name
 end

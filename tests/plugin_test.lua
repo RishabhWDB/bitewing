@@ -148,7 +148,16 @@ al = UIManager.last()
 al.item_table[3].callback()
 al.item_table[3].callback(); sleep(1)
 check(now() == "Playing: Gamma – Album C", "file named 'Track 01' falls back to its title tag; album still from folder: " .. now())
-check(Library.songName("1-03 Song.flac") == "Song" and Library.songName("07. Song.mp3") == "Song", "track numbers stripped from names")
+check(Library.songName("/x/1-03 Song.flac") == "Song" and Library.songName("/x/07. Song.mp3") == "Song"
+    and Library.songName("/x/01 Song.mp3") == "Song" and Library.songName("/x/3 - Song.mp3") == "Song", "track numbers stripped from names")
+os.execute("rm -rf /tmp/names; mkdir -p /tmp/names/Mixed /tmp/names/Num"
+    .. " && touch '/tmp/names/Mixed/99 Luftballons.mp3' '/tmp/names/Mixed/7 Rings.mp3' '/tmp/names/Mixed/Hello.mp3'"
+    .. " && touch '/tmp/names/Num/1 Intro.mp3' '/tmp/names/Num/2 Song.mp3' '/tmp/names/Num/10 Outro.mp3'")
+Library.clearCache()
+check(Library.songName("/tmp/names/Mixed/99 Luftballons.mp3") == "99 Luftballons" and Library.songName("/tmp/names/Mixed/7 Rings.mp3") == "7 Rings",
+    "numbers that are part of a title stay: " .. Library.songName("/tmp/names/Mixed/99 Luftballons.mp3"))
+check(Library.songName("/tmp/names/Num/1 Intro.mp3") == "Intro" and Library.songName("/tmp/names/Num/10 Outro.mp3") == "Outro",
+    "in a folder numbered '1 Intro', '2 Song', the numbers are track numbers")
 check(Library.isGenericName("/x/Track 05.mp3") and Library.isGenericName("/x/12.mp3") and not Library.isGenericName("/x/01 Real Name.mp3"), "generic file names detected")
 local sorted = { "Track 10.mp3", "Track 2.mp3", "20240101123456789012345 b.mp3", "20240101123456789012344 a.mp3", "track 02b.mp3" }
 table.sort(sorted, Library.naturalLess)
