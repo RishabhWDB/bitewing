@@ -39,12 +39,25 @@ function Library.prettyName(path)
 end
 
 --- Song name from a file name, without a leading track number
---- ("01 - Song.mp3" -> "Song"). Used when a file has no title tag.
+--- ("01 - Song.mp3" -> "Song", "1-03 Song.flac" -> "Song").
 function Library.songName(path)
     local name = Library.prettyName(path)
-    local stripped = name:gsub("^%d+%s*[%.%-_]?%s*", "")
+    local stripped = name:gsub("^%d+%-%d+%s*[%.%-_]?%s*", "") -- disc-track
+    if stripped == name then stripped = name:gsub("^%d+%s*[%.%-_]?%s*", "") end
     if stripped ~= "" and stripped ~= name then return stripped end
     return name
+end
+
+--- True when a file name says nothing about the song ("Track 03",
+--- "01", "AudioTrack 7", "Unknown"), so the song's tags should be used.
+function Library.isGenericName(path)
+    local n = Library.songName(path):lower():gsub("[%s%p]+", " "):gsub("^ ", ""):gsub(" $", "")
+    return n == ""
+        or n:match("^%d+$") ~= nil
+        or n:match("^track ?%d*$") ~= nil
+        or n:match("^audio ?track ?%d*$") ~= nil
+        or n:match("^unknown") ~= nil
+        or n:match("^untitled") ~= nil
 end
 
 -- "Track 2" sorts before "Track 10".
@@ -86,6 +99,55 @@ function Library.list(dir)
     table.sort(tracks, Library.naturalLess)
     table.sort(playlists, Library.naturalLess)
     return dirs, tracks, playlists
+end
+
+--- A subfolder of `dir` whose name matches `name`, ignoring case
+--- ("Albums", "albums", "ALBUMS").
+function Library.findChild(dir, name)
+    local ok, iter, state = pcall(lfs.dir, dir)
+    if not ok then return nil end
+    name = name:lower()
+    for entry in iter, state do
+        if entry:lower() == name and is_dir(dir .. "/" .. entry) then
+            return dir .. "/" .. entry
+        end
+    end
+    return nil
+end
+
+--- Where the albums live: <music>/Albums if there is one, else <music>.
+function Library.albumsRoot(music_dir)
+    return Library.findChild(music_dir, "albums") or music_dir
+end
+
+--- Every folder under `root` that has songs in it, as an album:
+--- { path=, name=, count= }. Nested folders ("Artist/Album") are named
+--- "Artist / Album". Sorted by name.
+function Library.albums(root)
+    local out = {}
+    local function walk(dir, rel, depth)
+        if depth > 8 then return end
+        local dirs, tracks = Library.list(dir)
+        if rel and #tracks > 0 then
+            table.insert(out, { path = dir, name = rel, count = #tracks })
+        end
+        for _, d in ipairs(dirs) do
+            walk(dir .. "/" .. d, rel and (rel .. " / " .. d) or d, depth + 1)
+        end
+    end
+    walk(root, nil, 0)
+    table.sort(out, function(a, b) return Library.naturalLess(a.name, b.name) end)
+    return out
+end
+
+--- Album name for a song, from its folder. nil when the song isn't in an
+--- album folder (loose in the music or Albums folder).
+function Library.albumName(path, music_dir)
+    local dir = Library.dirname(path)
+    local root = (music_dir or ""):gsub("/+$", "")
+    if dir == root or dir == Library.albumsRoot(root) then return nil end
+    if dir == "/" or dir == "" then return nil end
+    return Library.basename(dir)
 end
 
 --- All tracks under a folder (its own tracks first, then each subfolder).

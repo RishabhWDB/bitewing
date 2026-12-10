@@ -8,7 +8,7 @@ a music player as a new tab in KOReader's top menu. It's made for the
 **[PortMaster](https://portmaster.games)**. You no longer have to close your book
 to change the song.
 
-![Bitewing in KOReader: reading with music, the music panel, the Music tab and the music browser](docs/screenshots/overview.png)
+![Bitewing in KOReader: reading with music, the music panel, the Music tab and the album list](docs/screenshots/overview.png)
 
 ## Features
 
@@ -17,9 +17,19 @@ to change the song.
 - **Shoulder buttons control music anywhere in KOReader:**
   L1 previous · R1 next · R2 play/pause · L2 music panel. You can remap them.
 - **Music panel** with previous / play / next, volume, shuffle and repeat.
-- **Music browser** that works like KOReader's file browser. Folders are
-  albums. You can play or shuffle any folder, start from any song, or open
-  `.m3u` / `.pls` playlists.
+- **Albums from your folders.** Put each album in its own folder under
+  `Music/Albums`. Each album plays as a playlist, in file-name order. Song
+  and album names come from the file and folder names. Tags are only used
+  when a file name says nothing, like `Track 01.mp3`.
+- **Close the lid and keep listening.** The screen turns off and the music
+  keeps playing. The shoulder buttons still work with the lid shut. Open the
+  lid and the screen comes back. With nothing playing, the lid suspends the
+  device as usual.
+- **Headphone-friendly.** Sound goes through Knulli's own audio system, so
+  plugging in headphones switches over automatically and the volume buttons
+  work. Pulling the headphones out pauses the music instead of blasting it
+  from the speaker.
+- **Folder browser** for anything else, including `.m3u` / `.pls` playlists.
 - **Up next**: see the queue and jump to any song.
 - **Picks up where you left off**: same song, same spot, the next time you
   press play.
@@ -39,8 +49,23 @@ You need Knulli with **KOReader installed from PortMaster**.
    and unzip it.
 2. Copy **`Install Bitewing.sh`** and the **`bitewing.koplugin`** folder into
    the `ports` folder on your SD card (`/userdata/roms/ports`).
-3. Copy your songs into the `music` folder (`/userdata/music`). Each folder in
-   there shows up as an album.
+3. Copy your music into the `music` folder (`/userdata/music`), one folder
+   per album:
+
+   ```
+   music/
+   └── Albums/
+       ├── Night Drive/
+       │   ├── 01 City Lights.mp3
+       │   └── 02 Late Exit.mp3
+       └── Quiet Hours/
+           └── 01 Morning Tea.flac
+   ```
+
+   Already have your music somewhere else? Pick that folder in **Music
+   settings → Music folder**. Bitewing looks for an `Albums` folder inside it
+   (any capitalisation). Without one, every folder that has songs counts as
+   an album.
 4. On the handheld, open **Ports → Install Bitewing**. It takes a few seconds
    and removes itself from the Ports list when it's done.
 5. Open KOReader. A welcome message shows the buttons.
@@ -56,6 +81,7 @@ You need Knulli with **KOReader installed from PortMaster**.
 | **R1** | Next song |
 | **R2** | Play / pause |
 | **L2** | Show / hide the music panel |
+| **Lid** | Closed while music plays: screen off, music keeps going. Opened: screen on |
 | **Start** | KOReader's top menu (the Music tab is the music-note icon) |
 
 The shoulder buttons work anywhere in KOReader: in a book, in the file
@@ -84,10 +110,10 @@ names.
 | First run: a short welcome explains the buttons. | Press R1 or R2 while reading: a popup shows the song. |
 | ![Music panel](docs/screenshots/music-panel.png) | ![Music tab](docs/screenshots/music-tab.png) |
 | L2 opens the music panel. | The Music tab in KOReader's top menu. |
-| ![Music browser](docs/screenshots/browse.png) | ![An album](docs/screenshots/album.png) |
-| Browse music: folders are albums. | Pick a song, or play or shuffle the folder. |
+| ![Albums](docs/screenshots/albums.png) | ![An album](docs/screenshots/album.png) |
+| Albums: one per folder in `Music/Albums`. | An album: play it, shuffle it, or start from any song. |
 | ![Up next](docs/screenshots/up-next.png) | ![Music settings](docs/screenshots/settings.png) |
-| Up next: the queue. | Music settings. |
+| Up next: the album you're playing. | Music settings, including the lid and headphone options. |
 | ![Shoulder button settings](docs/screenshots/shoulder-buttons.png) | |
 | Choose what each shoulder button does. | |
 
@@ -104,6 +130,22 @@ names.
   Bitewing handles F8–F11 before KOReader sees them. When the highlighted row
   has more than one choice, it turns D-pad left/right into Left/Right so
   sideways navigation still works.
+- **Lid**: Knulli reports the lid as a key press (`KEY_INSERT` when closed,
+  `KEY_DELETE` when opened) and normally suspends. While Bitewing's player is
+  running, it sets Knulli's lid action (`system.lid`) to `none` and handles
+  the lid itself. If music is playing, it calls `batocera-brightness dispoff`
+  and `dispon`. If not, it does whatever your lid setting says. The original
+  setting is saved in `/userdata/system/.bitewing-lid` and put back when the
+  music stops or KOReader exits. If KOReader crashes, the watchdog puts it
+  back.
+- **Battery saver**: after 5 minutes with no button presses, Knulli's battery
+  saver mutes the sound, then suspends 15 minutes later. While music plays,
+  Bitewing keeps a `/var/run/battery-saver/bitewing.pause` file so the
+  battery saver waits.
+- **Headphones**: mpv plays through Knulli's PipeWire, the same as games, so
+  the system handles switching between speaker, headphones, HDMI and
+  Bluetooth. Bitewing listens for the kernel's headphone-jack event
+  (`SW_HEADPHONE_INSERT`) and pauses when headphones are pulled out.
 - **Tab**: the plugin adds its own entry to KOReader's top-menu tab list, so
   it appears as a regular tab in both the reader and the file browser.
 
@@ -111,8 +153,9 @@ names.
 | --- | --- |
 | [`bitewing.koplugin/main.lua`](bitewing.koplugin/main.lua) | Music tab, music panel, browser, queue, buttons, settings |
 | [`bitewing.koplugin/bitewing_mpvipc.lua`](bitewing.koplugin/bitewing_mpvipc.lua) | mpv JSON-IPC client (LuaJIT FFI) |
-| [`bitewing.koplugin/bitewing_library.lua`](bitewing.koplugin/bitewing_library.lua) | Folders, playlists, natural sorting |
-| [`bitewing.koplugin/mpv-launch.sh`](bitewing.koplugin/mpv-launch.sh) | Starts mpv and stops it when KOReader exits |
+| [`bitewing.koplugin/bitewing_library.lua`](bitewing.koplugin/bitewing_library.lua) | Albums, folders, playlists, song names, natural sorting |
+| [`bitewing.koplugin/bitewing_device.lua`](bitewing.koplugin/bitewing_device.lua) | Lid, headphone jack and battery saver on Knulli |
+| [`bitewing.koplugin/mpv-launch.sh`](bitewing.koplugin/mpv-launch.sh) | Starts mpv on PipeWire and stops it when KOReader exits; cleans up after a crash |
 | [`Install Bitewing.sh`](Install%20Bitewing.sh) | Installer (plugin, tab icon, button mapping, music folder) |
 | [`extras/Uninstall Bitewing.sh`](extras/Uninstall%20Bitewing.sh) | Uninstaller (removes the plugin, restores the button mapping) |
 
@@ -128,8 +171,15 @@ removes the plugin and puts the original button mapping back.
   `/tmp/bitewing.log`.
 - **Shoulder buttons still turn pages**: run **Install Bitewing** again. Check
   that `/userdata/roms/ports/koreader/koreader.gptk` contains `l1 = f8`.
-- **No music found**: put songs in `/userdata/music`, or pick another folder
-  in **Music settings → Music folder**.
+- **No music found**: put albums in `/userdata/music/Albums`, or pick another
+  folder in **Music settings → Music folder**.
+- **Closing the lid suspends even while music plays**: check that **Music
+  settings → Keep playing when the lid is closed** is on. If it still
+  happens, please open an issue. Your Knulli version may report the lid
+  differently.
+- **No sound in headphones**: try the volume buttons first. They control
+  Knulli's system volume, which is separate from Bitewing's own volume. mpv's
+  log is at `/tmp/bitewing.log`.
 - **Installer log**: `/userdata/system/logs/bitewing-install.log`.
 
 ## Development
@@ -141,9 +191,10 @@ Both scripts need Docker.
 ```
 
 This runs the plugin against a real mpv, with KOReader's real menu code. It
-covers playback, the menus, the shoulder buttons and D-pad behaviour, the
-watchdog, and the installer and uninstaller against PortMaster's real
-`koreader.gptk`.
+covers playback, albums and song naming, the menus, the shoulder buttons and
+D-pad behaviour, the lid and headphone handling (with simulated input
+events), the watchdog and crash cleanup, and the installer and uninstaller
+against PortMaster's real `koreader.gptk`.
 
 ```bash
 ./tools/screenshots/take.sh
@@ -156,7 +207,10 @@ This runs the official KOReader Linux build with Bitewing on a virtual
 ## Status
 
 Bitewing has been tested in the real KOReader desktop build (v2026.07.1) and
-in the test suite above, but **not yet on a physical RG34XXSP**. If you try
+in the test suite above, but **not yet on a physical RG34XXSP**. The lid and
+headphone handling follow Knulli's own scripts for the RG34XXSP (`lid-control`,
+`battery-saver.sh`, `batocera-audio`), but they have only been tested with
+simulated events. If you try
 it, please [open an issue](https://github.com/RishabhWDB/bitewing/issues) to
 say how it went.
 

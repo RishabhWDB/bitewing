@@ -8,4 +8,4 @@ RUN sed -i 's#http://deb.debian.org#https://deb.debian.org#g' /etc/apt/sources.l
     xvfb xdotool imagemagick mpv ffmpeg procps xz-utils fontconfig \
     libx11-6 libxext6 libxrandr2 libxcursor1 libxi6 libxss1 libxkbcommon0 libxfixes3 libxtst6 libgl1 libegl1 libdbus-1-3 libudev1 >/dev/null \
  && rm -rf /var/lib/apt/lists/*
-RUN printf '#!/bin/sh\nexec /usr/bin/mpv --ao=null "$@"\n' > /usr/local/bin/mpv && chmod +x /usr/local/bin/mpv
+RUN printf '#!/bin/sh\nexec /usr/bin/mpv "$@" --ao=null\n' > /usr/local/bin/mpv && chmod +x /usr/local/bin/mpv

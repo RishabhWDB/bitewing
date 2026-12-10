@@ -9,10 +9,11 @@ cat > $KO/settings.reader.lua <<'LUA'
 return { ["quickstart_shown_version"] = 999999999, ["color_rendering"] = true, ["home_dir"] = "/books", ["lastdir"] = "/books" }
 LUA
 
-# Sample music: generated tones with made-up names.
+# Sample music, laid out like a real library: Music/Albums/<album>/<songs>.
+# Generated tones with made-up names.
 tone() { ffmpeg -loglevel error -f lavfi -i "sine=frequency=$1:duration=$2" -metadata title="$3" -metadata artist="$4" -metadata album="$5" "$6"; }
-A="/userdata/music/Neon Harbor - Night Drive"; B="/userdata/music/Amber Fields - Quiet Hours"
-mkdir -p "$A" "$B" /userdata/music/Playlists
+A="/userdata/music/Albums/Night Drive"; B="/userdata/music/Albums/Quiet Hours"; C="/userdata/music/Albums/Paper Moons"
+mkdir -p "$A" "$B" "$C"
 tone 220 214 "City Lights" "Neon Harbor" "Night Drive" "$A/01 City Lights.mp3"
 tone 247 187 "Late Exit" "Neon Harbor" "Night Drive" "$A/02 Late Exit.mp3"
 tone 262 242 "Overpass" "Neon Harbor" "Night Drive" "$A/03 Overpass.mp3"
@@ -20,7 +21,8 @@ tone 294 199 "Slow Signal" "Neon Harbor" "Night Drive" "$A/04 Slow Signal.mp3"
 tone 330 225 "Morning Tea" "Amber Fields" "Quiet Hours" "$B/01 Morning Tea.flac"
 tone 349 251 "Rain on Glass" "Amber Fields" "Quiet Hours" "$B/02 Rain on Glass.flac"
 tone 392 176 "Paper Boats" "Amber Fields" "Quiet Hours" "$B/03 Paper Boats.flac"
-printf 'Neon Harbor - Night Drive/01 City Lights.mp3\nAmber Fields - Quiet Hours/02 Rain on Glass.flac\n' > "/userdata/music/Playlists/Reading Mix.m3u"
+tone 440 201 "Lanterns" "Juniper Row" "Paper Moons" "$C/01 Lanterns.mp3"
+tone 494 233 "Tin Roof" "Juniper Row" "Paper Moons" "$C/02 Tin Roof.mp3"
 
 # A short original story to read.
 mkdir -p /books
@@ -52,12 +54,12 @@ key Return
 key F11; sleep 0.8;                         shot reading        # R2: play
 key F10; sleep 0.8;                         shot music-panel    # L2: music panel
 key F10 F1; tap 390 21;                     shot music-tab      # Start, then the Music tab
-tap 90 266; sleep 0.5;                      shot browse         # Browse music
-tap 150 111;                                shot album          # an album
-tap 70 111; sleep 1.5; key F10; tap 219 386; shot up-next       # Play all, then Up next
-key Escape F1; tap 390 21; tap 420 429; tap 90 184; shot settings          # Music settings
+tap 90 ${ALBUMS_Y:-266}; sleep 0.5;         shot albums         # Albums
+tap 150 ${ALBUM_Y:-111};                    shot album          # an album
+tap 70 111; sleep 1.5; key F10; tap 219 386; shot up-next       # Play album, then Up next
+key Escape F1; tap 390 21; tap 420 429; tap 90 ${SETTINGS_Y:-225}; shot settings   # Music settings
 tap 100 143;                                shot shoulder-buttons
 # Overview image for the top of the README.
-montage /out/reading.png /out/music-panel.png /out/music-tab.png /out/browse.png \
+montage /out/reading.png /out/music-panel.png /out/music-tab.png /out/albums.png \
     -tile 2x2 -geometry 720x480+6+6 -background "#d0d0d0" /out/overview.png && echo "  overview.png"
 if grep -i "bitewing" /tmp/koreader.log; then echo "Bitewing logged warnings (see above)"; fi

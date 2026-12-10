@@ -10,5 +10,15 @@ for root in /userdata/roms/ports /userdata/system /roms/ports /storage/roms/port
         mv -f "$b" "${b%.before-bitewing}" && echo "Restored ${b%.before-bitewing}"
     done
 done
+# Put Knulli's lid setting back if Bitewing still had it (normally it is
+# restored as soon as the music stops).
+if [ -f /userdata/system/.bitewing-lid ]; then
+    read -r MODE _ < /userdata/system/.bitewing-lid
+    case "$MODE" in
+        suspend|shutdown|dispoff|none) batocera-settings-set system.lid "$MODE" && echo "Restored lid setting: $MODE" ;;
+    esac
+    rm -f /userdata/system/.bitewing-lid
+fi
+rm -f /var/run/battery-saver/bitewing.pause
 case "$(cd "$(dirname "$0")" && pwd)" in */roms/ports*) rm -f "$0" ;; esac
 sleep 3

@@ -12,8 +12,12 @@ LOG="${4:-/dev/null}"
 # PortMaster points these at its own libraries, which can break system mpv.
 unset LD_LIBRARY_PATH LD_PRELOAD
 
-# Make sure mpv can find the PipeWire/PulseAudio socket on Knulli/Batocera.
-if [ -z "$XDG_RUNTIME_DIR" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+# Play through Knulli's PipeWire, like everything else on the system. That
+# way the headphone jack, HDMI and Bluetooth switch over automatically and
+# the volume buttons work. PortMaster may point XDG_RUNTIME_DIR somewhere
+# else, so look for the sockets (Knulli: /var/run/pipewire-0 and
+# /var/run/pulse/native).
+if [ -z "$XDG_RUNTIME_DIR" ] || { [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ ! -S "$XDG_RUNTIME_DIR/pulse/native" ]; }; then
     for d in /var/run /run /run/user/0 /tmp; do
         if [ -S "$d/pipewire-0" ] || [ -S "$d/pulse/native" ]; then
             XDG_RUNTIME_DIR="$d"
@@ -21,6 +25,10 @@ if [ -z "$XDG_RUNTIME_DIR" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
             break
         fi
     done
+fi
+if [ -z "$PULSE_SERVER" ] && [ -n "$XDG_RUNTIME_DIR" ] && [ -S "$XDG_RUNTIME_DIR/pulse/native" ]; then
+    PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+    export PULSE_SERVER
 fi
 
 MPV="$(command -v mpv 2>/dev/null)"
@@ -40,6 +48,7 @@ rm -f "$SOCK"
     --force-window=no --no-terminal \
     --input-default-bindings=no --input-vo-keyboard=no \
     --ytdl=no --gapless-audio=weak \
+    --ao=pipewire,pulse,alsa, --audio-client-name=Bitewing \
     --volume="$VOL" \
     --input-ipc-server="$SOCK" \
     > "$LOG" 2>&1 < /dev/null &
@@ -54,4 +63,22 @@ if kill -0 "$MPID" 2>/dev/null; then
     kill "$MPID" 2>/dev/null
     sleep 1
     kill -0 "$MPID" 2>/dev/null && kill -9 "$MPID" 2>/dev/null
+fi
+
+# If KOReader crashed, undo what Bitewing changed on Knulli (normally the
+# plugin does this itself): the lid action, the battery-saver pause and a
+# screen that was turned off with the lid closed.
+if ! kill -0 "$KPID" 2>/dev/null; then
+    LIDSAVE="${BITEWING_LID_SAVE:-/userdata/system/.bitewing-lid}"
+    if [ -f "$LIDSAVE" ]; then
+        read -r MODE OWNER < "$LIDSAVE"
+        if [ "$OWNER" = "$KPID" ]; then
+            case "$MODE" in
+                suspend|shutdown|dispoff|none) batocera-settings-set system.lid "$MODE" >/dev/null 2>&1 ;;
+            esac
+            rm -f "$LIDSAVE"
+        fi
+    fi
+    rm -f "${BITEWING_PAUSE_FILE:-/var/run/battery-saver/bitewing.pause}"
+    command -v batocera-brightness >/dev/null 2>&1 && batocera-brightness dispon >/dev/null 2>&1
 fi

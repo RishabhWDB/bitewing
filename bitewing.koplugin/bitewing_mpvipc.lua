@@ -65,12 +65,14 @@ function MpvIPC:isRunning()
     return false
 end
 
+MpvIPC.koreader_pid = C.getpid()
+
 --- Starts mpv if it is not already running. Returns true, or nil and an error.
 function MpvIPC:start(plugin_dir, volume)
     if self:isRunning() then return true end
     local cmd = string.format("sh %s %d %s %d %s >/dev/null 2>&1 &",
         shell_quote(plugin_dir .. "/mpv-launch.sh"),
-        C.getpid(),
+        self.koreader_pid,
         shell_quote(self.socket_path),
         math.floor(volume or 70),
         shell_quote(self.log_path))

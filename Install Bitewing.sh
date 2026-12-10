@@ -97,9 +97,10 @@ if [ "$FOUND" -eq 0 ]; then
     exit 1
 fi
 
-# A place for songs (KOReader's Music tab opens this folder by default).
+# A place for music (Bitewing opens this folder by default). Only made when
+# there is no music folder yet, so an existing library is left as it is.
 if [ -d /userdata ] && [ ! -d "$MUSIC_DIR" ]; then
-    mkdir -p "$MUSIC_DIR" && say "Created $MUSIC_DIR - put your songs there."
+    mkdir -p "$MUSIC_DIR/Albums" && say "Created $MUSIC_DIR/Albums - put one folder per album there."
 fi
 
 if command -v mpv >/dev/null 2>&1 || [ -x /usr/bin/mpv ]; then

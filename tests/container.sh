@@ -9,15 +9,18 @@ check() { # check "<description>" <command...>
     if "$@"; then echo "  ok   $desc"; else echo "  FAIL $desc"; FAILS=$((FAILS + 1)); fi
 }
 
-# Test music: tagged tracks, untagged tracks, nested folders, a playlist.
-mkdir -p "/music/Album A" "/music/Album B" /music/Singles
+# Test music, laid out like a real library: Music/Albums/<album>/<songs>.
+# Tags deliberately disagree with the file/folder names (names must win),
+# except "Track 01", whose name says nothing (its tag must be used).
+mkdir -p "/music/Albums/Album A" "/music/Albums/Album B" "/music/Albums/Artist X/Album C" /music/Singles
 gen() { ffmpeg -loglevel error -f lavfi -i "sine=frequency=$1:duration=40" -metadata title="$2" -metadata artist="$3" -metadata album="$4" "$5"; }
-gen 440 "Alpha One" "Test Artist" "Album A" "/music/Album A/01 first.mp3"
-gen 550 "Alpha Two" "Test Artist" "Album A" "/music/Album A/02 second.flac"
-ffmpeg -loglevel error -f lavfi -i "sine=frequency=660:duration=40" "/music/Album B/untagged song 2.ogg"
-ffmpeg -loglevel error -f lavfi -i "sine=frequency=770:duration=40" "/music/Album B/untagged song 10.ogg"
+gen 440 "Tag One" "Test Artist" "Tag Album" "/music/Albums/Album A/01 First Light.mp3"
+gen 550 "Tag Two" "Test Artist" "Tag Album" "/music/Albums/Album A/02 - Second Wind.flac"
+ffmpeg -loglevel error -f lavfi -i "sine=frequency=660:duration=40" "/music/Albums/Album B/untagged song 2.ogg"
+ffmpeg -loglevel error -f lavfi -i "sine=frequency=770:duration=40" "/music/Albums/Album B/untagged song 10.ogg"
+gen 990 "Gamma" "Test Artist" "Tag C" "/music/Albums/Artist X/Album C/Track 01.mp3"
 gen 880 "Beta" "Other" "Single" "/music/Singles/beta.mp3"
-printf '#EXTM3U\nSingles/beta.mp3\nAlbum A/01 first.mp3\n' > /music/mix.m3u
+printf '#EXTM3U\nSingles/beta.mp3\nAlbums/Album A/01 First Light.mp3\n' > /music/mix.m3u
 
 echo "### plugin"
 mkdir -p /ko-root/resources/icons/mdlight && cd /ko-root
@@ -35,6 +38,24 @@ kill $FAKE
 sleep 4
 check "mpv stopped after KOReader died" bash -c "! pgrep -f '[/]usr/bin/mpv.*input-ipc-server=/tmp/wd.sock' >/dev/null"
 
+echo; echo "### watchdog: Knulli's lid setting is put back if KOReader crashes"
+mkdir -p /tmp/fakebin
+printf '#!/bin/sh\necho "$@" >> /tmp/settings.log\n' > /tmp/fakebin/batocera-settings-set
+printf '#!/bin/sh\necho "$@" >> /tmp/brightness.log\n' > /tmp/fakebin/batocera-brightness
+chmod +x /tmp/fakebin/*
+sleep 300 & FAKE=$!
+echo "dispoff $FAKE" > /tmp/lidsave
+touch /tmp/bitewing.pause
+PATH=/tmp/fakebin:$PATH BITEWING_LID_SAVE=/tmp/lidsave BITEWING_PAUSE_FILE=/tmp/bitewing.pause \
+    sh /plugin/mpv-launch.sh $FAKE /tmp/wd2.sock 50 /tmp/wd2.log >/dev/null 2>&1 &
+sleep 1.5
+kill $FAKE
+sleep 4
+check "lid action restored to the user's choice" grep -qx "system.lid dispoff" /tmp/settings.log
+check "lid backup removed" test ! -e /tmp/lidsave
+check "battery-saver pause removed" test ! -e /tmp/bitewing.pause
+check "screen turned back on" grep -qx "dispon" /tmp/brightness.log
+
 echo; echo "### installer, run from the Ports folder"
 PORTS=/userdata/roms/ports
 KO=$PORTS/koreader/koreader
@@ -46,7 +67,7 @@ cp -r /src/bitewing.koplugin "/src/Install Bitewing.sh" $PORTS/
 bash "$PORTS/Install Bitewing.sh" | sed 's/^/     /'
 check "plugin installed" test -f $KO/plugins/bitewing.koplugin/main.lua
 check "tab icon installed" test -f $KO/resources/icons/mdlight/appbar.music.svg
-check "/userdata/music created" test -d /userdata/music
+check "/userdata/music/Albums created" test -d /userdata/music/Albums
 check "shoulder buttons remapped (L1=F8 R1=F9 L2=F10 R2=F11)" \
     bash -c "grep -qx 'l1 = f8' $G && grep -qx 'r1 = f9' $G && grep -qx 'l2 = f10' $G && grep -qx 'r2 = f11' $G"
 check "d-pad and other buttons untouched" \
@@ -64,7 +85,10 @@ check "installed once" test "$(grep -c 'Installed into' /tmp/second.log)" = 1
 
 echo; echo "### uninstaller"
 cp "/src/extras/Uninstall Bitewing.sh" $PORTS/
-bash "$PORTS/Uninstall Bitewing.sh" | sed 's/^/     /'
+mkdir -p /userdata/system && echo "shutdown 1" > /userdata/system/.bitewing-lid
+: > /tmp/settings.log
+PATH=/tmp/fakebin:$PATH bash "$PORTS/Uninstall Bitewing.sh" | sed 's/^/     /'
+check "lid setting left by Bitewing is restored" grep -qx "system.lid shutdown" /tmp/settings.log
 check "plugin removed" test ! -e $KO/plugins/bitewing.koplugin
 check "original buttons restored" cmp -s $G /pm/koreader.gptk
 

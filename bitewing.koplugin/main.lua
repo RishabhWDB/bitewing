@@ -4,6 +4,9 @@ Bitewing: a music player tab for KOReader.
 Adds a "Music" tab to KOReader's top menu (in the reader and in the file
 browser). Music plays through the system's mpv while you read, and stops when
 KOReader closes. Playback position is remembered for next time.
+
+Your music is organised by folders: <music>/Albums/<album>/<songs>. Song and
+album names come from the file and folder names; tags are only a fallback.
 ]]
 
 local ButtonDialog = require("ui/widget/buttondialog")
@@ -24,6 +27,7 @@ local logger = require("logger")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
+local Device = require("bitewing_device")
 local Library = require("bitewing_library")
 local Mpv = require("bitewing_mpvipc")
 
@@ -65,6 +69,7 @@ local TAB_ITEMS = {
     "bitewing_prev",
     "bitewing_volume",
     "----------------------------",
+    "bitewing_albums",
     "bitewing_browse",
     "bitewing_playall",
     "bitewing_shuffleall",
@@ -94,13 +99,16 @@ inject_tab(require("ui/elements/filemanager_menu_order"))
 -- Player: shared by every plugin instance (reader and file browser are
 -- separate instances, but there is only one mpv).
 ---------------------------------------------------------------------------
+local Buttons -- the shoulder-button handler, defined further down
+
 local Player = {
     settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/bitewing.lua"),
     autosave_scheduled = false,
 }
 
 local function default_music_dir()
-    for _i, d in ipairs({ "/userdata/music", "/userdata/roms/music", "/userdata/roms/mpv",
+    for _i, d in ipairs({ "/userdata/music", "/userdata/Music", "/userdata/roms/music",
+                         "/userdata/roms/Music", "/userdata/roms/mpv",
                          "/mnt/SDCARD/Music", "/storage/roms/music" }) do
         if Library.isDir(d) then return d end
     end
@@ -137,6 +145,7 @@ function Player:ensure()
     end
     self:applyRepeat()
     self:scheduleAutosave()
+    self:startWatch()
     return true
 end
 
@@ -219,11 +228,18 @@ function Player:status()
     if not p then return nil end
     local md = {}
     for k, v in pairs(p.metadata or {}) do md[tostring(k):lower()] = v end
+    local function tag(v) return type(v) == "string" and v ~= "" and v or nil end
     local path = p.path
-    local title = md.title
-    if not title or title == "" then
-        title = path and Library.songName(path) or p["media-title"]
+    -- Names come from the folders: the file name is the song, its folder the
+    -- album. Tags are only used when those say nothing.
+    local title, album
+    if path then
+        title = Library.songName(path)
+        if Library.isGenericName(path) then title = tag(md.title) or title end
+        album = Library.albumName(path, self:musicDir())
     end
+    title = title or tag(md.title) or p["media-title"]
+    album = album or tag(md.album)
     local state = "playing"
     if p["idle-active"] or not path then
         state = "stopped"
@@ -233,8 +249,7 @@ function Player:status()
     return {
         state = state,
         title = title or "",
-        artist = md.artist or md.album_artist or md.albumartist or "",
-        album = md.album or "",
+        album = album or "",
         path = path,
         position = p["time-pos"],
         duration = p.duration,
@@ -349,6 +364,140 @@ end
 function Player:stop()
     self:saveState()
     Mpv:quit()
+    self:endWatch()
+end
+
+---------------------------------------------------------------------------
+-- Lid, headphones and Knulli's battery saver (see bitewing_device.lua)
+--
+--  * Lid closed while music plays: the screen turns off, music keeps going,
+--    and the shoulder buttons (reachable with the lid shut) still work.
+--    Lid opened: the screen comes back.
+--  * Lid closed with nothing playing (or music paused for a minute with the
+--    lid shut): Knulli's normal lid action, suspend by default.
+--  * Headphones pulled out: music pauses.
+---------------------------------------------------------------------------
+local IDLE_BEFORE_LID_ACTION = 60 -- seconds paused with the lid shut
+
+local Watch = {
+    running = false,
+    ticks = 0,
+    lid_closed = false,
+    screen_off = false,
+    muted = false,
+    acted = false,
+    idle = 0,
+}
+Player.watch = Watch
+
+function Player:lidOn() return self:get("lid_keeps_playing", true) end
+
+function Player:startWatch()
+    if Watch.running then return end
+    Watch.running = true
+    Watch.ticks = 0
+    Watch.generation = (Watch.generation or 0) + 1
+    local generation = Watch.generation
+    local ok, err = pcall(function()
+        Device:open()
+        if self:lidOn() and Device.has_lid then Device:takeLid(Mpv.koreader_pid) end
+    end)
+    if not ok then logger.warn("Bitewing: device setup failed:", err) end
+    local function tick()
+        if not Watch.running or Watch.generation ~= generation then return end
+        if not Mpv:isRunning() then
+            self:endWatch()
+            return
+        end
+        local tick_ok, tick_err = pcall(self.watchTick, self)
+        if not tick_ok then logger.warn("Bitewing: watch failed:", tick_err) end
+        UIManager:scheduleIn(0.5, tick)
+    end
+    UIManager:scheduleIn(0.5, tick)
+end
+
+function Player:endWatch()
+    if not Watch.running and not Device.lid_taken and not Device.awake then return end
+    Watch.running = false
+    pcall(function()
+        Device:keepAwake(false)
+        Device:releaseLid()
+        if Watch.screen_off then Device:screenOn() end
+        if Watch.muted then Device:muteSystem(false) end
+        Device:closeAll()
+    end)
+    Watch.screen_off, Watch.muted, Watch.lid_closed, Watch.acted, Watch.idle = false, false, false, false, 0
+end
+
+function Player:isPlaying()
+    local st = self:status()
+    return st ~= nil and st.state == "playing"
+end
+
+function Player:watchTick()
+    for _i, ev in ipairs(Device:poll()) do
+        if ev == "hp_out" then
+            if self:get("pause_on_unplug", true) and self:isPlaying() then
+                Mpv:command("set_property", "pause", true)
+                Buttons:toast(_("Headphones unplugged. Music paused."), 3)
+            end
+        elseif ev == "lid_close" then
+            self:onLidClose()
+        elseif ev == "lid_open" then
+            self:onLidOpen()
+        end
+    end
+    Watch.ticks = Watch.ticks + 1
+    if Watch.ticks % 4 ~= 0 then return end -- the rest every 2 seconds
+    local playing = self:isPlaying()
+    Device:keepAwake(playing)
+    if Watch.lid_closed and not Watch.acted then
+        if playing then
+            Watch.idle = 0
+        else
+            Watch.idle = Watch.idle + 2
+            if Watch.idle >= IDLE_BEFORE_LID_ACTION then self:lidFallback() end
+        end
+    end
+end
+
+function Player:onLidClose()
+    if not Device.lid_taken then return end -- Knulli handles the lid
+    Watch.lid_closed, Watch.acted, Watch.idle = true, false, 0
+    if self:isPlaying() then
+        Device:keepAwake(true)
+        Device:screenOff()
+        Watch.screen_off = true
+    else
+        self:lidFallback()
+    end
+end
+
+-- What Knulli would have done on lid close (suspend, unless changed).
+function Player:lidFallback()
+    Watch.acted = true
+    local mode = Device:originalLidMode()
+    if mode == "suspend" then
+        self:saveState()
+        Device:keepAwake(false)
+        Device:suspend()
+    elseif mode == "dispoff" then
+        Device:screenOff()
+        Device:muteSystem(true)
+        Watch.screen_off, Watch.muted = true, true
+    elseif mode == "shutdown" then
+        self:saveState()
+        Device:shutdown()
+    end
+end
+
+function Player:onLidOpen()
+    Watch.lid_closed, Watch.acted, Watch.idle = false, false, 0
+    -- Always ask for the screen back: harmless if it is already on, and it
+    -- covers waking up from a suspend that turned it off.
+    if Device.lid_taken or Watch.screen_off then Device:screenOn() end
+    if Watch.muted then Device:muteSystem(false) end
+    Watch.screen_off, Watch.muted = false, false
 end
 
 ---------------------------------------------------------------------------
@@ -367,7 +516,7 @@ local function now_playing_short(st)
     if not st or st.state == "stopped" then return _("Nothing playing") end
     local prefix = st.state == "paused" and _("Paused: ") or _("Playing: ")
     local line = st.title
-    if st.artist ~= "" then line = line .. " – " .. st.artist end
+    if st.album ~= "" then line = line .. " – " .. st.album end
     return prefix .. line
 end
 
@@ -375,8 +524,7 @@ local function now_playing_long(st)
     if not st or st.state == "stopped" then
         return _("Nothing playing") .. "\n \n" .. _("Press Play to start your music.")
     end
-    local who = st.artist
-    if st.album ~= "" then who = (who ~= "" and (who .. " — ") or "") .. st.album end
+    local who = st.album
     if who == "" then who = " " end
     local state = st.state == "paused" and _("Paused") or _("Playing")
     local info = T(_("%1  %2 / %3  ·  track %4 of %5  ·  vol %6%"),
@@ -438,7 +586,7 @@ local function with_button(text, action)
     return b and (text .. " (" .. b .. ")") or text
 end
 
-local Buttons = {
+Buttons = {
     plugin = nil, -- the live plugin instance (reader or file browser)
     panel = nil,  -- the music panel, while it is open
 }
@@ -619,9 +767,11 @@ function Bitewing:showHelp(first_time)
     end
     UIManager:show(InfoMessage:new{
         text = (first_time and (_("Bitewing is ready.") .. "\n\n") or "")
-            .. T(_("Put your songs in %1. Each folder shows up as an album."), Player:musicDir()) .. "\n\n"
+            .. T(_("Put your albums in %1, one folder per album. Each album plays as a playlist."),
+                Library.albumsRoot(Player:musicDir())) .. "\n\n"
             .. _("Shoulder buttons, anywhere in KOReader:") .. "\n"
             .. table.concat(lines, "\n") .. "\n\n"
+            .. _("Close the lid while music plays: the screen turns off and the music keeps going. The shoulder buttons still work.") .. "\n\n"
             .. _("Everything else is in the Music tab of the top menu (Start button)."),
     })
 end
@@ -679,8 +829,12 @@ function Bitewing:addToMainMenu(menu_items)
             })
         end,
     }
+    menu_items.bitewing_albums = {
+        text = _("Albums"),
+        callback = function() self:showAlbums() end,
+    }
     menu_items.bitewing_browse = {
-        text = _("Browse music"),
+        text = _("Browse folders"),
         callback = function() self:showBrowser(Player:musicDir()) end,
     }
     menu_items.bitewing_playall = {
@@ -768,6 +922,24 @@ function Bitewing:addToMainMenu(menu_items)
                         callback = function(tm) Player:set("shoulder_map", nil); refresh(tm) end,
                     },
                 },
+            },
+            {
+                text = _("Keep playing when the lid is closed"),
+                help_text = _("Closing the lid turns the screen off and the music keeps playing. With nothing playing, the lid does what Knulli normally does (suspend, unless you changed it)."),
+                checked_func = function() return Player:lidOn() end,
+                callback = function()
+                    local on = not Player:lidOn()
+                    Player:set("lid_keeps_playing", on)
+                    if Mpv:isRunning() then
+                        if on and Device.has_lid then Device:takeLid(Mpv.koreader_pid) else Device:releaseLid() end
+                    end
+                end,
+            },
+            {
+                text = _("Pause when headphones are unplugged"),
+                checked_func = function() return Player:get("pause_on_unplug", true) end,
+                callback = function() Player:set("pause_on_unplug", not Player:get("pause_on_unplug", true)) end,
+                separator = true,
             },
             {
                 text = _("Show song name when a button is pressed"),
@@ -867,7 +1039,7 @@ function Bitewing:showNowPlaying(selected)
             },
             {
                 { text = _("Up next"), callback = function() close(); self:showQueue() end },
-                { text = _("Browse music"), callback = function() close(); self:showBrowser(Player:musicDir()) end },
+                { text = _("Albums"), callback = function() close(); self:showAlbums() end },
                 { text = _("Close"), callback = close },
             },
         },
@@ -900,9 +1072,10 @@ function Bitewing:folderTitle(dir)
     return _("Music") .. "/" .. rel
 end
 
-function Bitewing:buildFolderItems(menu, dir)
+function Bitewing:buildFolderItems(menu, dir, is_album)
     local items = {}
     local dirs, tracks, playlists = Library.list(dir)
+    if is_album == nil then is_album = #tracks > 0 and #dirs == 0 end
 
     local function open_dir(path)
         return function()
@@ -919,12 +1092,12 @@ function Bitewing:buildFolderItems(menu, dir)
 
     if #dirs > 0 or #tracks > 0 then
         table.insert(items, {
-            text = _("Play all"),
+            text = is_album and _("Play album") or _("Play all"),
             bold = true,
             callback = play_and_close(function() return Player:playList(Library.scan(dir), 1, { shuffle = false }) end),
         })
         table.insert(items, {
-            text = _("Shuffle all"),
+            text = is_album and _("Shuffle album") or _("Shuffle all"),
             bold = true,
             callback = play_and_close(function()
                 return Player:playList(Library.scan(dir), 1, { shuffle = true, random_start = true })
@@ -952,7 +1125,7 @@ function Bitewing:buildFolderItems(menu, dir)
     for i, t in ipairs(tracks) do full[i] = dir .. "/" .. t end
     for i, t in ipairs(tracks) do
         table.insert(items, {
-            text = Library.prettyName(t),
+            text = is_album and string.format("%d. %s", i, Library.songName(t)) or Library.prettyName(t),
             mandatory = (t:match("%.([^.]+)$") or ""):lower(),
             callback = play_and_close(function() return Player:playList(full, i, { shuffle = false }) end),
         })
@@ -985,20 +1158,66 @@ function Bitewing:showBrowser(dir)
 end
 
 ---------------------------------------------------------------------------
+-- Albums: every folder with songs in it (under <music>/Albums if there is
+-- one). Picking one opens its songs; "Play album" plays it as a playlist.
+---------------------------------------------------------------------------
+function Bitewing:showAlbums()
+    local music = Player:musicDir()
+    if not Library.isDir(music) then return self:showBrowser(music) end
+    local root = Library.albumsRoot(music)
+    local albums = Library.albums(root)
+    if #albums == 0 and root ~= music then
+        -- An empty Albums folder: look through the whole music folder instead.
+        root = music
+        albums = Library.albums(root)
+    end
+    local menu
+    local items = {}
+    local function open_album(a)
+        return function()
+            menu.item_table.title = menu.title
+            table.insert(menu.item_table_stack, menu.item_table)
+            menu:switchItemTable(a.name, self:buildFolderItems(menu, a.path, true))
+        end
+    end
+    for _i, a in ipairs(albums) do
+        table.insert(items, {
+            text = a.name,
+            mandatory = T(a.count == 1 and _("%1 song") or _("%1 songs"), a.count),
+            callback = open_album(a),
+        })
+    end
+    if #items == 0 then
+        table.insert(items, { text = T(_("No albums in %1"), root), select_enabled = false })
+    end
+    menu = Menu:new{
+        title = T(_("Albums (%1)"), #albums),
+        item_table = items,
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        single_line = true,
+        is_enable_shortcut = false, -- like KOReader's file browser
+    }
+    UIManager:show(menu)
+end
+
+---------------------------------------------------------------------------
 -- Up next
 ---------------------------------------------------------------------------
 function Bitewing:showQueue()
     local p = Player:isRunning() and Mpv:getProperties({ "playlist" })
     local list = p and p.playlist
     if type(list) ~= "table" or #list == 0 then
-        UIManager:show(InfoMessage:new{ text = _("Nothing queued yet. Use Browse music or Play all songs."), timeout = 3 })
+        UIManager:show(InfoMessage:new{ text = _("Nothing queued yet. Pick an album, or use Play all songs."), timeout = 3 })
         return
     end
     local menu
     local items = {}
     local current = 1
     for i, e in ipairs(list) do
-        local name = (e.title and e.title ~= "") and e.title or Library.songName(e.filename or "")
+        local name = Library.songName(e.filename or "")
+        if Library.isGenericName(e.filename or "") and e.title and e.title ~= "" then name = e.title end
         local is_current = e.current or e.playing
         if is_current then current = i end
         table.insert(items, {
@@ -1024,5 +1243,7 @@ function Bitewing:showQueue()
     UIManager:show(menu)
     menu:switchItemTable(nil, items, current)
 end
+
+Bitewing.Player = Player -- for the tests
 
 return Bitewing
