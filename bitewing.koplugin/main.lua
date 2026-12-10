@@ -538,13 +538,13 @@ function Player:stop()
 end
 
 ---------------------------------------------------------------------------
--- Lid, headphones and Knulli's battery saver (see bitewing_device.lua)
+-- Lid, headphones and auto-sleep (see bitewing_device.lua)
 --
 --  * Lid closed while music plays: the screen turns off, music keeps going,
 --    and the shoulder buttons (reachable with the lid shut) still work.
 --    Lid opened: the screen comes back.
 --  * Lid closed with nothing playing (or music paused for a minute with the
---    lid shut): Knulli's normal lid action, suspend by default.
+--    lid shut): the system's normal lid action, suspend by default.
 --  * Headphones pulled out: music pauses.
 ---------------------------------------------------------------------------
 local IDLE_BEFORE_LID_ACTION = 60 -- seconds paused with the lid shut
@@ -650,7 +650,7 @@ function Player:watchTick()
 end
 
 function Player:onLidClose()
-    if not Device.lid_taken then return end -- Knulli handles the lid
+    if not Device.lid_taken then return end -- the system handles the lid
     Watch.lid_closed, Watch.acted, Watch.idle = true, false, 0
     if self:isPlaying() then
         Device:keepAwake(true)
@@ -730,7 +730,7 @@ local REPEAT_LABEL = { off = _("Off"), all = _("All songs"), one = _("Current so
 local REPEAT_NEXT = { off = "all", all = "one", one = "off" }
 
 ---------------------------------------------------------------------------
--- RG34XXSP buttons
+-- Shoulder buttons
 --
 -- PortMaster's gptokeyb turns the gamepad into keyboard keys. Our installer
 -- makes L1 / R1 / L2 / R2 send F8 / F9 / F10 / F11 (they used to send
@@ -959,13 +959,17 @@ function Bitewing:showHelp(first_time)
         local a = ACTION_BY_ID[Player:shoulderAction(b)]
         if a and a.id ~= "none" then table.insert(lines, "• " .. b .. ": " .. a.label) end
     end
+    local lid = ""
+    if Player:lidOn() and Device:lidSupported() then
+        lid = _("Close the lid while music plays: the screen turns off and the music keeps going. The shoulder buttons still work.") .. "\n\n"
+    end
     UIManager:show(InfoMessage:new{
         text = (first_time and (_("Bitewing is ready.") .. "\n\n") or "")
             .. T(_("Put your albums in %1, one folder per album. Each album plays as a playlist."),
                 Library.albumsRoot(Player:musicDir())) .. "\n\n"
             .. _("Shoulder buttons, anywhere in KOReader:") .. "\n"
             .. table.concat(lines, "\n") .. "\n\n"
-            .. _("Close the lid while music plays: the screen turns off and the music keeps going. The shoulder buttons still work.") .. "\n\n"
+            .. lid
             .. _("Everything else is in the Music tab of the top menu (Start button)."),
     })
 end
@@ -1119,7 +1123,8 @@ function Bitewing:addToMainMenu(menu_items)
             },
             {
                 text = _("Keep playing when the lid is closed"),
-                help_text = _("Closing the lid turns the screen off and the music keeps playing. With nothing playing, the lid does what Knulli normally does (suspend, unless you changed it)."),
+                help_text = _("Closing the lid turns the screen off and the music keeps playing. With nothing playing, the lid does what the system normally does (usually suspend). Needs a lid, and Knulli, Batocera or a systemd system such as ROCKNIX."),
+                enabled_func = function() return Device:lidSupported() end,
                 checked_func = function() return Player:lidOn() end,
                 callback = function()
                     local on = not Player:lidOn()

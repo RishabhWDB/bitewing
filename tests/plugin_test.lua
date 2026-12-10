@@ -48,6 +48,18 @@ check(registered == plugin, "registers with the main menu")
 check(io.open("resources/icons/mdlight/appbar.music.svg") ~= nil, "tab icon copied into KOReader icons")
 check(require("dispatcher").actions.bitewing_toggle ~= nil, "dispatcher actions registered")
 
+print("== welcome / help")
+local function help_text()
+    plugin:showHelp(true)
+    local w = require("ui/uimanager").last()
+    require("ui/uimanager"):close(w)
+    return w.text or ""
+end
+check(help_text():match("Close the lid while music plays"), "mentions the lid where Bitewing can handle it")
+Device.input_dir, Device.lid_probed = "/tmp/no-input-devices", nil
+check(not help_text():match("lid"), "no lid sensor: no lid promises")
+Device.input_dir, Device.lid_probed = "/tmp/fakeinput", nil
+
 print("== menu tab (real KOReader MenuSorter + menu order files)")
 local MenuSorter = require("ui/menusorter")
 local function tabs(prefix, defaults)

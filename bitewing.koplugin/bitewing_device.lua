@@ -1,22 +1,30 @@
 --[[
-RG34XXSP / Knulli hardware glue for Bitewing:
+Hardware glue for Bitewing: the lid, the headphone jack and auto-sleep.
 
-  * Lid (hall sensor). Knulli reports it as KEY_INSERT (closed) and KEY_DELETE
-    (opened) and normally suspends the device, which would stop the music.
-    While Bitewing's player is running we set Knulli's lid action to "none"
-    and handle the lid ourselves: screen off while music plays, Knulli's own
-    action (suspend by default) otherwise. The original setting is restored
-    when the player stops or KOReader exits (or by mpv-launch.sh if KOReader
-    crashes).
+  * Lid (hall sensor). Knulli reports it as KEY_INSERT (closed) and
+    KEY_DELETE (opened), mainline kernels as SW_LID. The system normally
+    suspends on lid close, which would stop the music, so while Bitewing's
+    player runs it takes the lid over: screen off while music plays, the
+    system's own action otherwise.
+      - Knulli / Batocera: the system.lid setting is set to "none" and put
+        back when the player stops or KOReader exits (or by mpv-launch.sh
+        if KOReader crashes).
+      - systemd systems (ROCKNIX, ...): a systemd-inhibit lock on the lid
+        switch, which ends by itself with KOReader; logind's
+        HandleLidSwitch* settings say what to do otherwise.
+      - Anything else: the lid is left to the system.
+    With an HDMI screen plugged in, closing the lid only turns the built-in
+    screen off, as Knulli and logind do.
   * Headphone jack. The kernel reports plugging/unplugging as
     SW_HEADPHONE_INSERT; Bitewing pauses when headphones are pulled out, so
     the music doesn't suddenly play out loud from the speaker.
-  * Knulli's battery saver mutes the sound after 5 minutes without a button
-    press (and suspends 15 minutes later). A ".pause" file tells it to wait;
-    Bitewing keeps one while music is playing.
+  * Auto-sleep. Knulli's battery saver mutes the sound after 5 minutes
+    without a button press (and suspends 15 minutes later); a ".pause" file
+    tells it to wait. On systemd an "idle" inhibitor lock does the same.
+    Bitewing holds them while music is playing.
 
-Everything here is best-effort: on other systems the commands and devices
-simply aren't there and nothing happens.
+Everything here is best-effort: where the commands and devices aren't
+there, nothing happens.
 ]]
 
 local ffi = require("ffi")
@@ -227,6 +235,19 @@ end
 
 function Device:canControlLid()
     return self:backend() ~= false
+end
+
+--- Can Bitewing keep the music going with the lid shut here? Needs a lid
+--- sensor and a system whose lid handling it knows (see backend()).
+function Device:lidSupported()
+    if not self:canControlLid() then return false end
+    if self.fds then return self.has_lid end -- already watching
+    if self.lid_probed == nil then
+        pcall(function() self:open() end)
+        self.lid_probed = self.has_lid
+        self:closeAll()
+    end
+    return self.lid_probed
 end
 
 local function first_line(path)
