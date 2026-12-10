@@ -272,10 +272,12 @@ item("bitewing_prev").callback(); sleep(0.5)
 Mpv:command("seek", 12, "absolute"); sleep(0.5)
 item("bitewing_stop").callback(); sleep(0.5)
 local settings = Bitewing.Player.settings
-local saved_queue = settings:readSetting("last_queue")
+local queue_settings = Bitewing.Player.queue_settings
+local saved_queue = queue_settings:readSetting("queue")
+check(settings:readSetting("last_queue") == nil and #saved_queue == 6, "the queue is saved in its own file")
 local missing = { "/music/gone.mp3" }
 for _, p in ipairs(saved_queue) do table.insert(missing, p) end
-settings:saveSetting("last_queue", missing)
+queue_settings:saveSetting("queue", missing)
 settings:saveSetting("last_index", settings:readSetting("last_index") + 1)
 settings:flush()
 item("bitewing_toggle").callback(); sleep(1.5)
@@ -300,6 +302,28 @@ t = Mpv:command("get_property", "time-pos")
 local pos_now = Mpv:command("get_property", "playlist-pos")
 check(pos_now == idx_before and type(t) == "number" and t < 3,
     "resuming at a song's very end goes on to the next song from 0:00 (song " .. tostring(pos_now) .. ", " .. tostring(t) .. ")")
+UIManager.runTasks(); UIManager.tasks = {}
+
+-- Autosave only writes what changed.
+item("bitewing_toggle").callback(); sleep(0.3) -- pause
+local P0 = Bitewing.Player
+P0:saveState()
+local flushes, qflushes = settings.flushed or 0, queue_settings.flushed or 0
+P0:saveState(); P0:saveState()
+check((settings.flushed or 0) == flushes and (queue_settings.flushed or 0) == qflushes, "paused: autosave writes nothing")
+Mpv:command("seek", 5, "relative"); sleep(0.3)
+P0:saveState()
+check((settings.flushed or 0) == flushes + 1 and (queue_settings.flushed or 0) == qflushes, "new spot: only the small settings file is written")
+-- Settings saved by Bitewing 0.3 (queue inside bitewing.lua) still resume.
+item("bitewing_stop").callback(); sleep(0.5)
+local old_queue = queue_settings:readSetting("queue")
+queue_settings:delSetting("queue")
+settings:saveSetting("last_queue", old_queue); settings:saveSetting("last_index", 2); settings:saveSetting("last_time", 12)
+item("bitewing_toggle").callback(); sleep(1)
+t = Mpv:command("get_property", "time-pos")
+check(now():match("Second Wind") and type(t) == "number" and t >= 11 and t < 16, "resumes from settings saved by Bitewing 0.3 (" .. tostring(t) .. ")")
+P0:saveState()
+check(settings:readSetting("last_queue") == nil and #queue_settings:readSetting("queue") == 6, "and moves the queue to its own file")
 UIManager.runTasks(); UIManager.tasks = {}
 
 print("== RG34XXSP shoulder buttons (gptokeyb sends F8..F11)")

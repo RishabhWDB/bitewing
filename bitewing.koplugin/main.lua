@@ -104,6 +104,9 @@ local is_shown -- defined with the buttons
 
 local Player = {
     settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/bitewing.lua"),
+    -- The play queue has its own file: it can hold thousands of songs and
+    -- only needs writing when it changes, unlike the position.
+    queue_settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/bitewing-queue.lua"),
     autosave_scheduled = false,
 }
 
@@ -332,13 +335,19 @@ function Player:status()
     }
 end
 
+--- The saved play queue (a list of paths), or {}.
+function Player:savedQueue()
+    local q = self.queue_settings:readSetting("queue")
+    if type(q) ~= "table" then q = self:get("last_queue") end -- saved by Bitewing 0.3
+    return type(q) == "table" and q or {}
+end
+
 function Player:hasSavedQueue()
-    local q = self:get("last_queue")
-    return type(q) == "table" and #q > 0
+    return #self:savedQueue() > 0
 end
 
 function Player:resume()
-    local q = self:get("last_queue") or {}
+    local q = self:savedQueue()
     local existing, index, found = {}, 1, false
     local wanted = self:get("last_index", 1)
     for i, p in ipairs(q) do
@@ -418,16 +427,34 @@ function Player:setRepeat(mode)
     if self:isRunning() then self:applyRepeat() end
 end
 
+local function same_list(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i] ~= b[i] then return false end
+    end
+    return true
+end
+
+--- Remembers the queue, song and spot for "resume". Only writes what
+--- changed (every write is a backup copy + fsync on the SD card).
 function Player:saveState()
     if not Mpv:isRunning() then return end
     local p = Mpv:getProperties({ "playlist", "playlist-pos", "time-pos" })
     if not p or type(p.playlist) ~= "table" or #p.playlist == 0 then return end
     local q = {}
     for i, e in ipairs(p.playlist) do q[i] = e.filename end
-    self.settings:saveSetting("last_queue", q)
-    self.settings:saveSetting("last_index", (p["playlist-pos"] or 0) + 1)
-    self.settings:saveSetting("last_time", p["time-pos"] or 0)
-    self.settings:flush()
+    if not same_list(q, self.queue_settings:readSetting("queue")) then
+        self.queue_settings:saveSetting("queue", q)
+        self.queue_settings:flush()
+    end
+    local index = (p["playlist-pos"] or 0) + 1
+    local time = math.floor(p["time-pos"] or 0)
+    if index ~= self:get("last_index") or time ~= self:get("last_time") or self:get("last_queue") ~= nil then
+        self.settings:delSetting("last_queue") -- moved to bitewing-queue.lua
+        self.settings:saveSetting("last_index", index)
+        self.settings:saveSetting("last_time", time)
+        self.settings:flush()
+    end
 end
 
 function Player:scheduleAutosave()
