@@ -22,5 +22,5 @@ for size in ${SIZES:-640x480 752x560 720x720 1280x720 480x320}; do
             /tmp/s-4-albums.png /tmp/s-5-album.png /tmp/s-6-panel-playing.png \
         -tile 3x2 -geometry "${w}x${h}+6+6" -background "#d0d0d0" "/out/sizes/$size.png"
     echo "  sizes/$size.png"
-    if grep -i "bitewing" /tmp/koreader.log; then echo "Bitewing logged warnings at $size (see above)"; fi
+    if grep -i "bitewing" /tmp/koreader.log | grep -v "Applying patch"; then echo "Bitewing logged warnings at $size (see above)"; fi
 done

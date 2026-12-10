@@ -20,4 +20,4 @@ tap 100 143;                                shot shoulder-buttons
 # Overview image for the top of the README.
 montage /out/reading.png /out/music-panel.png /out/music-tab.png /out/albums.png \
     -tile 2x2 -geometry 720x480+6+6 -background "#d0d0d0" /out/overview.png && echo "  overview.png"
-if grep -i "bitewing" /tmp/koreader.log; then echo "Bitewing logged warnings (see above)"; fi
+if grep -i "bitewing" /tmp/koreader.log | grep -v "Applying patch"; then echo "Bitewing logged warnings (see above)"; fi

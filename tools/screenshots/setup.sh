@@ -5,6 +5,16 @@ set -e
 mkdir -p /ko && tar xJf "/dl/$TARBALL" -C /ko
 KO=/ko/lib/koreader
 cp -r /src/bitewing.koplugin $KO/plugins/
+# Show Bitewing as on the RG34XXSP with Knulli: a lid it can handle. (The
+# container has no lid sensor and no Knulli, so it would hide the lid
+# option and leave the lid out of the welcome message.) A KOReader user
+# patch runs before plugins load, so the plugin gets this module as is.
+mkdir -p $KO/patches
+cat > $KO/patches/2-bitewing-screenshots.lua <<'LUA'
+package.path = "plugins/bitewing.koplugin/?.lua;" .. package.path
+local Device = require("bitewing_device")
+function Device:lidSupported() return true end
+LUA
 cat > $KO/settings.reader.lua <<'LUA'
 return { ["quickstart_shown_version"] = 999999999, ["color_rendering"] = true, ["home_dir"] = "/books", ["lastdir"] = "/books" }
 LUA
