@@ -177,6 +177,10 @@ local sorted = { "Track 10.mp3", "Track 2.mp3", "20240101123456789012345 b.mp3",
 table.sort(sorted, Library.naturalLess)
 check(table.concat(sorted, "|") == "20240101123456789012344 a.mp3|20240101123456789012345 b.mp3|Track 2.mp3|track 02b.mp3|Track 10.mp3",
     "natural sort, including very long numbers: " .. table.concat(sorted, "|"))
+local huge = { "id 9" .. string.rep("0", 20), "id 1" .. string.rep("0", 21), "id 00042" }
+table.sort(huge, Library.naturalLess)
+check(huge[1] == "id 00042" and huge[2]:match("^id 9") and huge[3]:match("^id 1"),
+    "numbers longer than 20 digits sort by size: " .. table.concat(huge, "|"))
 local bom = io.open("/music/bom.m3u", "w"); bom:write("\239\187\191Singles/beta.mp3\r\nAlbums/Album B/untagged song 2.ogg\r\n"); bom:close()
 local bl = Library.readPlaylist("/music/bom.m3u")
 os.remove("/music/bom.m3u")

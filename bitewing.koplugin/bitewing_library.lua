@@ -87,13 +87,13 @@ function Library.isGenericName(path)
         or n:match("^untitled") ~= nil
 end
 
--- "Track 2" sorts before "Track 10". Numbers are padded as text, so even
--- very long digit runs (dates, IDs) sort correctly and never overflow.
+-- "Track 2" sorts before "Track 10". Each number becomes its length (3
+-- digits) then its digits, compared as text: any length sorts by size
+-- (dates, long IDs) and nothing overflows.
 local function natural_key(s)
     return (s:lower():gsub("%d+", function(d)
         d = d:gsub("^0+", "")
-        if #d < 20 then d = string.rep("0", 20 - #d) .. d end
-        return d
+        return string.format("%03d", #d) .. d
     end))
 end
 
