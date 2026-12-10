@@ -107,16 +107,40 @@ local Player = {
     autosave_scheduled = false,
 }
 
+-- Default music folder (the installer uses the same rule):
+--   1. /userdata/music on Knulli / Batocera,
+--   2. a music folder next to the ports folder KOReader lives in
+--      (e.g. /roms/music on ROCKNIX/ArkOS, /mnt/mmc/music on muOS),
+--   3. a few other usual places, else (2) even if it doesn't exist yet.
+local function ports_base()
+    local dir = PLUGIN_DIR:gsub("^%./", "")
+    if dir:sub(1, 1) ~= "/" then dir = (lfs.currentdir() or "") .. "/" .. dir end
+    -- <base>/ports/koreader/koreader/plugins/bitewing.koplugin
+    local base = dir:match("^(.*)/[^/]+/[^/]+/[^/]+/plugins/[^/]+$")
+    if base == "" then base = nil end
+    return base
+end
+
 local function default_music_dir()
-    for _i, d in ipairs({ "/userdata/music", "/userdata/Music", "/userdata/roms/music",
-                         "/userdata/roms/Music", "/userdata/roms/mpv",
-                         "/mnt/SDCARD/Music", "/storage/roms/music" }) do
+    for _i, d in ipairs({ "/userdata/music", "/userdata/Music" }) do
+        if Library.isDir(d) then return d end
+    end
+    local base = ports_base()
+    if base then
+        for _i, name in ipairs({ "music", "Music", "MUSIC" }) do
+            if Library.isDir(base .. "/" .. name) then return base .. "/" .. name end
+        end
+    end
+    for _i, d in ipairs({ "/userdata/roms/music", "/roms/music", "/storage/roms/music",
+                         "/mnt/mmc/music", "/mnt/sdcard/music", "/mnt/SDCARD/Music" }) do
         if Library.isDir(d) then return d end
     end
     local home = os.getenv("HOME")
     if home and Library.isDir(home .. "/Music") then return home .. "/Music" end
-    return "/userdata/music"
+    if Library.isDir("/userdata") then return "/userdata/music" end
+    return base and (base .. "/music") or "/userdata/music"
 end
+Player.defaultMusicDir = default_music_dir -- for the tests
 
 function Player:get(key, default) return self.settings:readSetting(key, default) end
 function Player:set(key, value)

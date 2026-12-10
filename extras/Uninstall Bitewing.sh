@@ -1,7 +1,16 @@
 #!/bin/bash
 # Removes the Bitewing plugin and restores the original button mapping.
-# Copy into /userdata/roms/ports and run it from Ports (or over SSH).
-for root in /userdata/roms/ports /userdata/system /roms/ports /storage/roms/ports /mnt/SDCARD; do
+# Copy into your ports folder (where you ran the installer) and run it from
+# Ports (or over SSH).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${BITEWING_ROOT:-}"
+PARENT="$(dirname "$HERE")"
+[ "$PARENT" = "/" ] && PARENT="$HERE" # never search the whole card
+for root in "$HERE" "$PARENT" "$ROOT/userdata/roms/ports" "$ROOT/userdata/system" \
+            "$ROOT/roms/ports" "$ROOT/roms2/ports" "$ROOT/storage/roms/ports" \
+            "$ROOT/mnt/mmc/ports" "$ROOT/mnt/sdcard/ports" "$ROOT/mnt/mmc/ROMS" "$ROOT/mnt/sdcard/ROMS" \
+            "$ROOT/mnt/SDCARD/Data/ports" "$ROOT/mnt/SDCARD/Roms" "$ROOT/mnt/sdcard/Roms/PORTS64" \
+            "$ROOT/mnt/sdcard/MIYOO_EX" "$ROOT/mnt/SDCARD"; do
     [ -d "$root" ] || continue
     find "$root" -maxdepth 7 -type d -name bitewing.koplugin -path '*plugins*' 2>/dev/null | while IFS= read -r d; do
         rm -rf "$d" && echo "Removed $d"
@@ -20,5 +29,5 @@ if [ -f /userdata/system/.bitewing-lid ]; then
     rm -f /userdata/system/.bitewing-lid
 fi
 rm -f /var/run/battery-saver/bitewing.pause
-case "$(cd "$(dirname "$0")" && pwd)" in */roms/ports*) rm -f "$0" ;; esac
+case "$HERE" in */ports|*/ports/*|*/PORTS|*/Ports|*/PORTS64) rm -f "$0" ;; esac
 sleep 3

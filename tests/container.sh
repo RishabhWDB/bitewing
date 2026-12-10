@@ -56,6 +56,55 @@ check "lid backup removed" test ! -e /tmp/lidsave
 check "battery-saver pause removed" test ! -e /tmp/bitewing.pause
 check "screen turned back on" grep -qx "dispon" /tmp/brightness.log
 
+echo; echo "### other systems: install, music folder, buttons, uninstall"
+# Simulated SD cards laid out like PortMaster on each system (ports folder
+# locations from PortMaster's control.txt files).
+cat > /tmp/default_music.lua <<'LUA'
+package.path = "/stubs/?.lua;/ko/frontend/?.lua;" .. package.path
+local plugin_dir = arg[1]
+package.path = plugin_dir .. "/?.lua;" .. package.path
+local Bitewing = dofile(plugin_dir .. "/main.lua")
+print(Bitewing.Player.defaultMusicDir())
+LUA
+system_test() { # system_test <name> <ports dir inside the SD card> <expected music dir>
+    local name="$1" ports="$2" music="$3"
+    local sd="/sd-$name"
+    rm -rf "$sd"
+    local ko="$sd$ports/koreader/koreader"
+    mkdir -p "$ko/plugins" "$ko/resources/icons/mdlight"
+    touch "$ko/reader.lua"
+    cp /pm/koreader.gptk "$sd$ports/koreader/koreader.gptk"
+    cp -r /src/bitewing.koplugin "/src/Install Bitewing.sh" "$sd$ports/"
+    BITEWING_ROOT="$sd" bash "$sd$ports/Install Bitewing.sh" > "/tmp/install-$name.log" 2>&1
+    check "$name: installed into $ports/koreader/koreader" test -f "$ko/plugins/bitewing.koplugin/main.lua"
+    check "$name: shoulder buttons set up" grep -qx 'r2 = f11' "$sd$ports/koreader/koreader.gptk"
+    check "$name: music folder $music/Albums created" test -d "$sd$music/Albums"
+    check "$name: installer removed itself" test ! -e "$sd$ports/Install Bitewing.sh"
+    local got
+    got="$(cd "$ko" && luajit /tmp/default_music.lua "$ko/plugins/bitewing.koplugin" 2>/dev/null | tail -1)"
+    check "$name: Bitewing opens $music by default (got $got)" test "$got" = "$sd$music"
+    cp "/src/extras/Uninstall Bitewing.sh" "$sd$ports/"
+    BITEWING_ROOT="$sd" bash "$sd$ports/Uninstall Bitewing.sh" > /dev/null 2>&1
+    check "$name: uninstall removes the plugin and restores the buttons" \
+        bash -c "test ! -e '$ko/plugins/bitewing.koplugin' && cmp -s '$sd$ports/koreader/koreader.gptk' /pm/koreader.gptk"
+}
+system_test rocknix    /storage/roms/ports     /storage/roms/music
+system_test arkos      /roms/ports             /roms/music
+system_test arkos2card /roms2/ports            /roms2/music
+system_test muos       /mnt/mmc/ports          /mnt/mmc/music
+system_test muos-sd2   /mnt/sdcard/ports       /mnt/sdcard/music
+system_test trimui     /mnt/SDCARD/Data/ports  /mnt/SDCARD/Data/music
+system_test spruce     /mnt/SDCARD/Roms/ports  /mnt/SDCARD/Roms/music
+
+echo; echo "### an existing music folder is used, not replaced"
+rm -rf /sd-keep && mkdir -p /sd-keep/roms/ports/koreader/koreader/plugins "/sd-keep/roms/Music/My Album"
+touch /sd-keep/roms/ports/koreader/koreader/reader.lua
+cp /pm/koreader.gptk /sd-keep/roms/ports/koreader/koreader.gptk
+cp -r /src/bitewing.koplugin "/src/Install Bitewing.sh" /sd-keep/roms/ports/
+BITEWING_ROOT=/sd-keep bash "/sd-keep/roms/ports/Install Bitewing.sh" > /tmp/install-keep.log 2>&1
+check "uses /roms/Music, creates nothing new" bash -c "grep -q 'Music folder: /sd-keep/roms/Music' /tmp/install-keep.log && test ! -e /sd-keep/roms/music && test ! -e /sd-keep/roms/Music/Albums"
+rm -rf /sd-*
+
 echo; echo "### installer, run from the Ports folder"
 PORTS=/userdata/roms/ports
 KO=$PORTS/koreader/koreader
