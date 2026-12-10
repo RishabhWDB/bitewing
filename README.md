@@ -20,7 +20,11 @@ to change the song.
 - **Albums from your folders.** Put each album in its own folder under
   `Music/Albums`. Each album plays as a playlist, in file-name order. Song
   and album names come from the file and folder names. Tags are only used
-  when a file name says nothing, like `Track 01.mp3`.
+  when a file name says nothing, like `Track 01.mp3`. An album split into
+  `CD1` / `CD2` folders counts as one album.
+- **Shuffle that undoes cleanly.** "Shuffle album" turns Shuffle on and
+  "Play album" turns it off, so the panel always shows what's happening.
+  Turning Shuffle off puts the songs back in album order.
 - **Close the lid and keep listening.** The screen turns off and the music
   keeps playing. The shoulder buttons still work with the lid shut. Open the
   lid and the screen comes back. With nothing playing, the lid suspends the
