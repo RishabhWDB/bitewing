@@ -80,5 +80,15 @@ if ! kill -0 "$KPID" 2>/dev/null; then
         fi
     fi
     rm -f "${BITEWING_PAUSE_FILE:-/var/run/battery-saver/bitewing.pause}"
-    command -v batocera-brightness >/dev/null 2>&1 && batocera-brightness dispon >/dev/null 2>&1
+    if command -v batocera-brightness >/dev/null 2>&1; then
+        batocera-brightness dispon >/dev/null 2>&1
+    elif [ -f /tmp/bitewing-backlight ]; then
+        # Other systems: put back the backlight Bitewing turned off.
+        for b in /sys/class/backlight/*; do
+            cat /tmp/bitewing-backlight > "$b/brightness" 2>/dev/null
+            break
+        done
+        rm -f /tmp/bitewing-backlight
+    fi
+    # (systemd inhibitor locks end by themselves when KOReader is gone.)
 fi

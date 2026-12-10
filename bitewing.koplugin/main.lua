@@ -446,6 +446,7 @@ function Player:startWatch()
     Watch.generation = (Watch.generation or 0) + 1
     local generation = Watch.generation
     local ok, err = pcall(function()
+        Device.koreader_pid = Mpv.koreader_pid
         Device:open()
         if self:lidOn() and Device.has_lid then Device:takeLid(Mpv.koreader_pid) end
     end)

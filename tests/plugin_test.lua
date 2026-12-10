@@ -443,6 +443,53 @@ plugin:onExit(); sleep(0.5)
 check(not Mpv:isRunning(), "mpv stops when KOReader exits")
 check(lid_setting == "suspend" and not exists(Device.lid_save), "lid setting restored on exit")
 
+print("== other systems (ROCKNIX and other systemd systems): logind handles the lid")
+Device._backend, Device._has = nil, nil
+Device.systemd_dir = "/tmp"
+Device.logind_conf = "/tmp/logind.conf"
+os.execute("rm -rf /tmp/logind.conf.d; mkdir -p /tmp/logind.conf.d")
+local lf = io.open("/tmp/logind.conf", "w"); lf:write("[Login]\nHandleLidSwitch=suspend\n"); lf:close()
+Device.capture = function(c)
+    if c:match("^command %-v") then
+        local name = c:match("(%S+)$")
+        if name:match("^batocera") then return "" end -- not Knulli
+        return "/usr/bin/" .. name
+    end
+    if c:match("systemd%-inhibit") then table.insert(cmds, c); return "4242" end
+    return ""
+end
+cmds = {}
+io.open(EVDEV, "w"):close()
+item("bitewing_playall").callback(); sleep(0.7)
+check(Device:backend() == "systemd", "detects a systemd system")
+check(ran("systemd%-inhibit %-%-what=handle%-lid%-switch") and Device.lid_taken, "takes the lid with a systemd inhibitor lock")
+check(not ran("batocera"), "no Knulli commands on other systems")
+hw_event(EV_SW, 0, 1); tick(4) -- SW_LID closed (how mainline kernels report the lid)
+check(ran("/sys/class/backlight") and ran("echo 0 >"), "lid closed while playing: backlight off")
+check(ran("systemd%-inhibit %-%-what=idle"), "idle sleep held off while music plays")
+press("F11"); sleep(0.3)
+tick(124)
+check(ran("systemctl suspend"), "paused a minute with the lid shut: sleeps the systemd way")
+check(ran("pkill %-P 4242"), "idle lock released once the music is paused")
+hw_event(EV_SW, 0, 0); tick(1)
+check(ran("cat /tmp/bitewing%-backlight >"), "lid opened: backlight put back")
+lf = io.open("/tmp/logind.conf", "w"); lf:write("HandleLidSwitch=ignore\n"); lf:close()
+check(Device:originalLidMode() == "none", "follows logind's HandleLidSwitch=ignore")
+lf = io.open("/tmp/logind.conf.d/50-power.conf", "w"); lf:write("HandleLidSwitch=poweroff\n"); lf:close()
+check(Device:originalLidMode() == "shutdown", "drop-in files override logind.conf")
+cmds = {}
+item("bitewing_stop").callback(); sleep(0.5)
+check(ran("kill 4242") and not Device.lid_taken, "stopping the music releases the lid lock")
+-- Run the backlight commands for real against a fake backlight.
+os.execute("rm -rf /tmp/fakebl /tmp/bitewing-backlight; mkdir -p /tmp/fakebl/panel && echo 180 > /tmp/fakebl/panel/brightness")
+Device.backlight_dir = "/tmp/fakebl"
+os.execute(Device:sysfsScreen(false))
+check(slurp("/tmp/fakebl/panel/brightness"):match("^0") and slurp("/tmp/bitewing-backlight"):match("^180"), "backlight off saves the brightness")
+os.execute(Device:sysfsScreen(false))
+check(slurp("/tmp/bitewing-backlight"):match("^180"), "turning it off twice keeps the real brightness")
+os.execute(Device:sysfsScreen(true))
+check(slurp("/tmp/fakebl/panel/brightness"):match("^180") and not exists("/tmp/bitewing-backlight"), "backlight on restores it")
+
 print("== errors")
 local Player_dir = "/nonexistent"
 plugin:showBrowser(Player_dir)

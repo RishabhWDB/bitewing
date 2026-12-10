@@ -172,7 +172,10 @@ function Device:poll()
 end
 
 ---------------------------------------------------------------------------
--- Knulli's lid setting
+-- Who handles the lid and sleep on this system:
+--   "knulli"  Knulli / Batocera: system.lid setting, battery saver, brightness
+--   "systemd" ROCKNIX and other systemd systems: logind, via systemd-inhibit
+--   false     anything else: the lid is left alone
 ---------------------------------------------------------------------------
 local LID_MODES = { suspend = true, shutdown = true, dispoff = true, none = true }
 
@@ -192,25 +195,95 @@ local function write_file(path, text)
     return true
 end
 
-function Device:canControlLid()
-    if self.lid_supported == nil then
-        self.lid_supported = lfs.attributes(self.lid_save:match("^(.*)/[^/]*$") or "/", "mode") == "directory"
-            and self.hasCommand("batocera-settings-set")
-    end
-    return self.lid_supported
+local function is_dir(path) return lfs.attributes(path, "mode") == "directory" end
+
+Device.systemd_dir = "/run/systemd/system"
+Device.logind_conf = "/etc/systemd/logind.conf"
+Device.backlight_dir = "/sys/class/backlight"
+Device.backlight_save = "/tmp/bitewing-backlight"
+
+function Device:has(name)
+    self._has = self._has or {}
+    if self._has[name] == nil then self._has[name] = self.hasCommand(name) end
+    return self._has[name]
 end
 
---- What Knulli would do on lid close (before Bitewing changed it).
+function Device:backend()
+    if self._backend == nil then
+        if is_dir(self.lid_save:match("^(.*)/[^/]*$") or "/") and self:has("batocera-settings-set") then
+            self._backend = "knulli"
+        elseif is_dir(self.systemd_dir) and self:has("systemd-inhibit") then
+            self._backend = "systemd"
+        else
+            self._backend = false
+        end
+    end
+    return self._backend
+end
+
+function Device:canControlLid()
+    return self:backend() ~= false
+end
+
+-- logind's HandleLidSwitch= (the last one wins, drop-ins after the main file).
+function Device:logindLidMode()
+    local files = { self.logind_conf }
+    local ok, iter, state = pcall(lfs.dir, self.logind_conf .. ".d")
+    if ok then
+        local extra = {}
+        for name in iter, state do
+            if name:match("%.conf$") then table.insert(extra, self.logind_conf .. ".d/" .. name) end
+        end
+        table.sort(extra)
+        for _i, f in ipairs(extra) do table.insert(files, f) end
+    end
+    local value = "suspend" -- logind's default
+    for _i, f in ipairs(files) do
+        for line in (read_file(f) or ""):gmatch("[^\n]+") do
+            local v = line:match("^%s*HandleLidSwitch%s*=%s*(%S+)")
+            if v then value = v end
+        end
+    end
+    if value == "ignore" or value == "lock" then return "none" end
+    if value == "poweroff" or value == "halt" then return "shutdown" end
+    return "suspend"
+end
+
+--- What the system would do on lid close (before Bitewing took the lid).
 function Device:originalLidMode()
+    if self:backend() == "systemd" then return self:logindLidMode() end
     local saved = read_file(self.lid_save)
     local mode = saved and saved:match("^(%S+)")
     if mode and LID_MODES[mode] then return mode end
     return "suspend"
 end
 
---- Takes over the lid while music can play. Remembers Knulli's setting.
+-- Holds a systemd inhibitor lock for as long as KOReader runs (or until we
+-- kill it). Returns its pid.
+function Device:inhibit(what, why, pid)
+    local cmd = string.format(
+        "systemd-inhibit --what=%s --who=Bitewing --why='%s' --mode=block"
+        .. " sh -c 'while kill -0 %d 2>/dev/null; do sleep 2; done' >/dev/null 2>&1 & echo $!",
+        what, why, tonumber(pid) or 0)
+    return tonumber(self.capture(cmd))
+end
+
+function Device:uninhibit(ipid)
+    if ipid then self.sh(string.format("pkill -P %d 2>/dev/null; kill %d 2>/dev/null", ipid, ipid)) end
+end
+
+--- Takes over the lid while music can play.
 function Device:takeLid(pid)
-    if not self:canControlLid() then return false end
+    local backend = self:backend()
+    if not backend then return false end
+    if backend == "systemd" then
+        if not self.lid_inhibit then
+            self.lid_inhibit = self:inhibit("handle-lid-switch", "Music keeps playing with the lid closed", pid)
+        end
+        self.lid_taken = self.lid_inhibit ~= nil
+        return self.lid_taken
+    end
+    -- Knulli: remember the user's setting, then switch the lid action off.
     local mode
     local saved = read_file(self.lid_save)
     if saved then
@@ -226,8 +299,14 @@ function Device:takeLid(pid)
     return true
 end
 
---- Gives the lid back to Knulli.
+--- Gives the lid back to the system.
 function Device:releaseLid()
+    if self.lid_inhibit then
+        self:uninhibit(self.lid_inhibit)
+        self.lid_inhibit = nil
+        self.lid_taken = false
+        return true
+    end
     local saved = read_file(self.lid_save)
     if not saved then self.lid_taken = false; return false end
     local mode = saved:match("^(%S+)")
@@ -242,41 +321,80 @@ end
 ---------------------------------------------------------------------------
 -- Screen, sound, suspend
 ---------------------------------------------------------------------------
+-- Without Knulli's batocera-brightness: the first backlight in sysfs, with
+-- its brightness saved so it can be put back.
+function Device:sysfsScreen(on)
+    local bl = string.format("b=$(ls -d %s/* 2>/dev/null | head -n1); [ -n \"$b\" ] && ", self.backlight_dir)
+    local save = self.backlight_save
+    if on then
+        return bl .. string.format("[ -f %s ] && cat %s > \"$b/brightness\" && rm -f %s", save, save, save)
+    end
+    return bl .. string.format("{ [ -f %s ] || cat \"$b/brightness\" > %s; echo 0 > \"$b/brightness\"; }", save, save)
+end
+
+function Device:screenCommand(on)
+    if self:has("batocera-brightness") then
+        return "batocera-brightness " .. (on and "dispon" or "dispoff")
+    end
+    return self:sysfsScreen(on)
+end
+
 function Device:screenOff()
-    self.sh("batocera-brightness dispoff >/dev/null 2>&1 &")
+    self.sh("(" .. self:screenCommand(false) .. ") >/dev/null 2>&1 &")
 end
 
 function Device:screenOn()
-    self.sh("batocera-brightness dispon >/dev/null 2>&1 &")
+    self.sh("(" .. self:screenCommand(true) .. ") >/dev/null 2>&1 &")
 end
 
 function Device:muteSystem(on)
+    if not self:has("batocera-audio") then return end
     self.sh("batocera-audio setSystemVolume " .. (on and "mute" or "unmute") .. " >/dev/null 2>&1 &")
 end
 
 --- Suspends in the background. With `screen_back_on`, the screen is turned
---- back on after waking, so a missed lid-open event can't leave it dark.
+--- back on around the sleep, so a missed lid-open event can't leave it dark.
 function Device:suspend(screen_back_on)
+    if self:backend() == "systemd" then
+        -- systemctl returns at once, so put the screen back first: it is off
+        -- while the device sleeps anyway.
+        local before = screen_back_on and (self:screenCommand(true) .. "; ") or ""
+        self.sh("(" .. before .. "systemctl suspend) >/dev/null 2>&1 &")
+        return
+    end
     local after = screen_back_on and "; batocera-brightness dispon" or ""
     self.sh("(pm-is-supported --suspend && pm-suspend" .. after .. ") >/dev/null 2>&1 &")
 end
 
 function Device:shutdown()
-    self.sh("knulli-shutdown -s >/dev/null 2>&1 &")
+    if self:backend() == "systemd" then
+        self.sh("systemctl poweroff >/dev/null 2>&1 &")
+    else
+        self.sh("knulli-shutdown -s >/dev/null 2>&1 &")
+    end
 end
 
---- Keeps Knulli's battery saver from muting/suspending while music plays.
-function Device:keepAwake(on)
+--- Keeps the system from muting or sleeping for being idle while music
+--- plays: Knulli's battery saver waits while a .pause file exists; systemd
+--- gets an "idle" inhibitor.
+function Device:keepAwake(on, pid)
     on = on and true or false
     if self.awake == on then return end
     self.awake = on
     if on then
         local dir = self.pause_file:match("^(.*)/[^/]*$")
-        if dir and lfs.attributes(dir, "mode") == "directory" then
+        if dir and is_dir(dir) then
             write_file(self.pause_file, "bitewing\n")
+        end
+        if self:backend() == "systemd" and not self.idle_inhibit then
+            self.idle_inhibit = self:inhibit("idle", "Playing music", pid or self.koreader_pid)
         end
     else
         os.remove(self.pause_file)
+        if self.idle_inhibit then
+            self:uninhibit(self.idle_inhibit)
+            self.idle_inhibit = nil
+        end
     end
 end
 
