@@ -603,6 +603,14 @@ lf = io.open("/tmp/logind.conf.d/60-ac.conf", "w"); lf:write("HandleLidSwitchExt
 check(Device:originalLidMode() == "shutdown", "on battery: HandleLidSwitch")
 put("/tmp/fakepower/ac/online", "1\n")
 check(Device:originalLidMode() == "none", "plugged in to charge: HandleLidSwitchExternalPower")
+put("/tmp/fakepower/ac/online", "0\n")
+Device.logind_dropin_dirs = { "/tmp/run-logind.conf.d", "/tmp/logind.conf.d" }
+os.execute("mkdir -p /tmp/run-logind.conf.d")
+put("/tmp/run-logind.conf.d/70-run.conf", "HandleLidSwitch=suspend\n")
+check(Device:originalLidMode() == "suspend", "drop-ins in /run count too, in file-name order")
+os.remove("/tmp/run-logind.conf.d/70-run.conf")
+put("/tmp/run-logind.conf.d/50-power.conf", "HandleLidSwitch=ignore\n")
+check(Device:originalLidMode() == "shutdown", "for the same file name, /etc wins over /run")
 cmds = {}
 item("bitewing_stop").callback(); sleep(0.5)
 check(ran("kill 4242") and not Device.lid_taken, "stopping the music releases the lid lock")

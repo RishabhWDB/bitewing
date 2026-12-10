@@ -58,6 +58,35 @@ check "battery-saver pause removed" test ! -e /tmp/bitewing.pause
 check "screen turned back on" grep -qx "dispon" /tmp/brightness.log
 check "sound unmuted (the lid had muted it)" bash -c "grep -qx 'setSystemVolume unmute' /tmp/audio.log && test ! -e /tmp/muted-flag"
 
+echo; echo "### audio: mpv finds PipeWire where each system keeps it"
+cat > /tmp/listen.lua <<'LUA'
+local ffi = require("ffi")
+ffi.cdef[[
+int socket(int, int, int);
+int bind(int, const void *, unsigned int);
+int listen(int, int);
+struct bw_un { unsigned short family; char path[108]; };
+]]
+local fd = ffi.C.socket(1, 1, 0)
+local a = ffi.new("struct bw_un"); a.family = 1; ffi.copy(a.path, arg[1])
+assert(ffi.C.bind(fd, a, ffi.sizeof(a)) == 0 and ffi.C.listen(fd, 1) == 0)
+os.execute("sleep 30")
+LUA
+mkdir -p /tmp/fakempv
+printf '#!/bin/sh\necho "XDG=$XDG_RUNTIME_DIR PULSE=$PULSE_SERVER"\n' > /tmp/fakempv/mpv
+chmod +x /tmp/fakempv/mpv
+audio_dir() { # audio_dir <dir the system keeps its sockets in>
+    mkdir -p "$1"
+    luajit /tmp/listen.lua "$1/pipewire-0" & local L=$!
+    sleep 0.5
+    sleep 30 & local K=$!
+    env -u XDG_RUNTIME_DIR -u PULSE_SERVER PATH=/tmp/fakempv:$PATH sh /plugin/mpv-launch.sh $K /tmp/a.sock 50 /tmp/audio.out
+    kill $K $L 2>/dev/null; rm -f "$1/pipewire-0"
+    grep -q "XDG=$1 " /tmp/audio.out
+}
+check "Knulli (/var/run)" audio_dir /var/run
+check "ROCKNIX (/var/run/0-runtime-dir)" audio_dir /var/run/0-runtime-dir
+
 echo; echo "### other systems: install, music folder, buttons, uninstall"
 # Simulated SD cards laid out like PortMaster on each system (ports folder
 # locations from PortMaster's control.txt files).

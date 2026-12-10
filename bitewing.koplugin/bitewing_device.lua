@@ -283,18 +283,34 @@ function Device:onExternalPower()
     return false
 end
 
--- logind's lid settings (the last one wins, drop-ins after the main file).
+-- logind's lid settings: the main file, then drop-ins in file-name order
+-- (the last value wins). For the same file name, /etc beats /run beats
+-- /usr/lib, as in systemd. (ROCKNIX links /etc/systemd/logind.conf.d to
+-- /storage/.config/logind.conf.d, where its device quirks write.)
+function Device:logindDropinDirs()
+    return self.logind_dropin_dirs or {
+        "/usr/lib/systemd/logind.conf.d",
+        "/usr/local/lib/systemd/logind.conf.d",
+        "/run/systemd/logind.conf.d",
+        self.logind_conf .. ".d",
+    }
+end
+
 function Device:logindSettings()
     local files = { self.logind_conf }
-    local ok, iter, state = pcall(lfs.dir, self.logind_conf .. ".d")
-    if ok then
-        local extra = {}
-        for name in iter, state do
-            if name:match("%.conf$") then table.insert(extra, self.logind_conf .. ".d/" .. name) end
+    local by_name = {}
+    for _i, dir in ipairs(self:logindDropinDirs()) do
+        local ok, iter, state = pcall(lfs.dir, dir)
+        if ok then
+            for name in iter, state do
+                if name:match("%.conf$") then by_name[name] = dir .. "/" .. name end
+            end
         end
-        table.sort(extra)
-        for _i, f in ipairs(extra) do table.insert(files, f) end
     end
+    local names = {}
+    for name in pairs(by_name) do table.insert(names, name) end
+    table.sort(names)
+    for _i, name in ipairs(names) do table.insert(files, by_name[name]) end
     local values = {}
     for _i, f in ipairs(files) do
         for line in (read_file(f) or ""):gmatch("[^\n]+") do

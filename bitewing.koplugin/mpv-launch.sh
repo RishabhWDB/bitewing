@@ -12,13 +12,14 @@ LOG="${4:-/dev/null}"
 # PortMaster points these at its own libraries, which can break system mpv.
 unset LD_LIBRARY_PATH LD_PRELOAD
 
-# Play through Knulli's PipeWire, like everything else on the system. That
-# way the headphone jack, HDMI and Bluetooth switch over automatically and
-# the volume buttons work. PortMaster may point XDG_RUNTIME_DIR somewhere
-# else, so look for the sockets (Knulli: /var/run/pipewire-0 and
-# /var/run/pulse/native).
+# Play through the system's PipeWire (or PulseAudio), like everything else
+# on the system. That way the headphone jack, HDMI and Bluetooth switch over
+# automatically and the volume buttons work. PortMaster may point
+# XDG_RUNTIME_DIR somewhere else, so look for the sockets (Knulli:
+# /var/run/pipewire-0 and /var/run/pulse/native; ROCKNIX:
+# /var/run/0-runtime-dir).
 if [ -z "$XDG_RUNTIME_DIR" ] || { [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ ! -S "$XDG_RUNTIME_DIR/pulse/native" ]; }; then
-    for d in /var/run /run /run/user/0 /tmp; do
+    for d in /var/run /run /var/run/0-runtime-dir /run/0-runtime-dir "/run/user/$(id -u 2>/dev/null || echo 0)" /run/user/0 /tmp; do
         if [ -S "$d/pipewire-0" ] || [ -S "$d/pulse/native" ]; then
             XDG_RUNTIME_DIR="$d"
             export XDG_RUNTIME_DIR
