@@ -14,6 +14,8 @@ for root in "$HERE" "$PARENT" "$ROOT/userdata/roms/ports" "$ROOT/userdata/system
     [ -d "$root" ] || continue
     find "$root" -maxdepth 7 -type d -name bitewing.koplugin -path '*plugins*' 2>/dev/null | while IFS= read -r d; do
         rm -rf "$d" && echo "Removed $d"
+        # The Music tab's icon (not one of KOReader's own).
+        rm -f "$(dirname "$(dirname "$d")")/resources/icons/mdlight/appbar.music.svg"
     done
     find "$root" -maxdepth 6 -type f -name 'koreader.gptk.before-bitewing' 2>/dev/null | while IFS= read -r b; do
         mv -f "$b" "${b%.before-bitewing}" && echo "Restored ${b%.before-bitewing}"

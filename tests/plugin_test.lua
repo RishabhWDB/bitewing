@@ -86,9 +86,11 @@ local function now() return item("bitewing_now").text_func() end
 
 print("== settings: choose music folder")
 local settings_item = item("bitewing_settings")
+Bitewing.Player:set("music_dir", "/tmp/not-made-yet/music")
 settings_item.sub_item_table[1].callback(nil)
 local chooser = UIManager.last()
 check(chooser.kind == "pathchooser" and chooser.select_file == false, "folder chooser opens")
+check(chooser.path == "/tmp", "a music folder that doesn't exist yet: starts at the nearest folder above it (" .. tostring(chooser.path) .. ")")
 chooser.onConfirm("/music")
 check(settings_item.sub_item_table[1].text_func() == "Music folder: /music", "music folder saved")
 

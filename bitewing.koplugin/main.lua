@@ -1162,8 +1162,9 @@ function Bitewing:addToMainMenu(menu_items)
 end
 
 function Bitewing:chooseMusicDir(touchmenu_instance)
+    -- Start in the music folder, or the nearest folder above it that exists.
     local start = Player:musicDir()
-    if not Library.isDir(start) then start = Library.isDir("/userdata") and "/userdata" or "/" end
+    while start ~= "/" and not Library.isDir(start) do start = Library.dirname(start) end
     UIManager:show(PathChooser:new{
         select_directory = true,
         select_file = false,

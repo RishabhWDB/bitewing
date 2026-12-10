@@ -118,6 +118,7 @@ system_test() { # system_test <name> <ports dir inside the SD card> <expected mu
     BITEWING_ROOT="$sd" bash "$sd$ports/Uninstall Bitewing.sh" > /dev/null 2>&1
     check "$name: uninstall removes the plugin and restores the buttons" \
         bash -c "test ! -e '$ko/plugins/bitewing.koplugin' && cmp -s '$sd$ports/koreader/koreader.gptk' /pm/koreader.gptk"
+    check "$name: uninstall removes the tab icon" test ! -e "$ko/resources/icons/mdlight/appbar.music.svg"
 }
 system_test rocknix    /storage/roms/ports     /storage/roms/music
 system_test arkos      /roms/ports             /roms/music
