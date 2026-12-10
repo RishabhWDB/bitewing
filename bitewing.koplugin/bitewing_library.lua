@@ -152,6 +152,60 @@ function Library.albumsRoot(music_dir)
     return Library.findChild(music_dir, "albums") or music_dir
 end
 
+--- "CD1", "CD 2", "Disc 1", "Disk 02 - Live": one part of a multi-disc album.
+function Library.isDiscFolder(name)
+    local n = name:lower()
+    return n:match("^cd%s*%d+") ~= nil or n:match("^dis[ck]%s*%d+") ~= nil
+end
+
+local function has_tracks(dir)
+    local _d, tracks = Library.list(dir)
+    return #tracks > 0
+end
+
+--- An album split into disc folders: it has CD1/CD2/... folders, and no
+--- other subfolder with songs in it (artwork or scans folders are fine).
+function Library.isMultiDisc(dir)
+    local dirs = Library.list(dir)
+    local discs = 0
+    for _, d in ipairs(dirs) do
+        if Library.isDiscFolder(d) then
+            discs = discs + 1
+        elseif has_tracks(dir .. "/" .. d) then
+            return false
+        end
+    end
+    return discs > 0
+end
+
+--- Is this folder one album? It has songs (its own or on discs) and no
+--- other subfolders with songs.
+function Library.isAlbumDir(dir)
+    local dirs, tracks = Library.list(dir)
+    if Library.isMultiDisc(dir) then return true end
+    if #tracks == 0 then return false end
+    for _, d in ipairs(dirs) do
+        if has_tracks(dir .. "/" .. d) then return false end
+    end
+    return true
+end
+
+--- An album's songs in order: its own, then each disc's (CD1, CD2, ...).
+function Library.albumTracks(dir)
+    local dirs, tracks = Library.list(dir)
+    local out = {}
+    for _, t in ipairs(tracks) do table.insert(out, dir .. "/" .. t) end
+    if Library.isMultiDisc(dir) then
+        for _, d in ipairs(dirs) do
+            if Library.isDiscFolder(d) then
+                local _dd, disc_tracks = Library.list(dir .. "/" .. d)
+                for _, t in ipairs(disc_tracks) do table.insert(out, dir .. "/" .. d .. "/" .. t) end
+            end
+        end
+    end
+    return out
+end
+
 --- Every folder under `root` that has songs in it, as an album:
 --- { path=, name=, count= }. Nested folders ("Artist/Album") are named
 --- "Artist / Album". Sorted by name.
@@ -159,6 +213,12 @@ function Library.albums(root)
     local out = {}
     local function walk(dir, rel, depth)
         if depth > 8 then return end
+        if rel and Library.isMultiDisc(dir) then
+            -- CD1, CD2, ... are one album.
+            local all = Library.albumTracks(dir)
+            if #all > 0 then table.insert(out, { path = dir, name = rel, count = #all }) end
+            return
+        end
         local dirs, tracks = Library.list(dir)
         if rel and #tracks > 0 then
             table.insert(out, { path = dir, name = rel, count = #tracks })
@@ -177,6 +237,9 @@ end
 function Library.albumName(path, music_dir)
     local dir = Library.dirname(path)
     local root = (music_dir or ""):gsub("/+$", "")
+    if Library.isDiscFolder(Library.basename(dir)) then
+        dir = Library.dirname(dir) -- "Album/CD2/song.mp3" belongs to "Album"
+    end
     if dir == root or dir == Library.albumsRoot(root) then return nil end
     if dir == "/" or dir == "" then return nil end
     return Library.basename(dir)

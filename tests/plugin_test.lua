@@ -169,6 +169,20 @@ os.remove("/music/bom.m3u")
 check(#bl == 2 and bl[1] == "/music/Singles/beta.mp3", "playlist saved with a BOM and Windows line endings keeps its first song")
 check(Library.albumName("/music/Albums/loose.mp3", "/music") == nil and Library.albumName("/music/Albums/A/x.mp3", "/music") == "A", "album from folder, none for loose songs")
 
+os.execute("rm -rf /tmp/discs; mkdir -p '/tmp/discs/Albums/Big Album/CD1' '/tmp/discs/Albums/Big Album/CD2' '/tmp/discs/Albums/Big Album/Scans'"
+    .. " && cp '/music/Albums/Album A/01 First Light.mp3' '/tmp/discs/Albums/Big Album/CD1/01 Opening.mp3'"
+    .. " && cp '/music/Albums/Album A/01 First Light.mp3' '/tmp/discs/Albums/Big Album/CD1/02 Middle.mp3'"
+    .. " && cp '/music/Albums/Album A/01 First Light.mp3' '/tmp/discs/Albums/Big Album/CD2/01 Encore.mp3'")
+local da = Library.albums("/tmp/discs/Albums")
+check(#da == 1 and da[1].name == "Big Album" and da[1].count == 3, "an album split into CD1/CD2 folders is one album with all its songs")
+check(Library.albumName("/tmp/discs/Albums/Big Album/CD2/01 Encore.mp3", "/tmp/discs") == "Big Album", "a song in CD2 belongs to the album")
+plugin:showBrowser("/tmp/discs/Albums/Big Album")
+local dm = UIManager.last()
+for i, it in ipairs(dm.item_table) do print("     D" .. i .. " " .. it.text) end
+check(dm.item_table[1].text == "Play album" and #dm.item_table == 5 and dm.item_table[5].text == "3. Encore",
+    "the album lists every disc's songs in order (no CD/Scans folders)")
+UIManager:close(dm)
+
 print("== browser")
 plugin:showBrowser("/music")
 local m = UIManager.last()

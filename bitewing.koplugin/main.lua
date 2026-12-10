@@ -1114,7 +1114,17 @@ end
 function Bitewing:buildFolderItems(menu, dir, is_album)
     local items = {}
     local dirs, tracks, playlists = Library.list(dir)
-    if is_album == nil then is_album = #tracks > 0 and #dirs == 0 end
+    if is_album == nil then is_album = Library.isAlbumDir(dir) end
+    -- An album lists all its songs, including those in CD1/CD2 folders;
+    -- other subfolders (artwork, scans) are left out.
+    local full = {}
+    if is_album then
+        full = Library.albumTracks(dir)
+        dirs = {}
+    else
+        for i, t in ipairs(tracks) do full[i] = dir .. "/" .. t end
+    end
+    local play_list = is_album and full or Library.scan(dir)
 
     local function open_dir(path)
         return function()
@@ -1129,17 +1139,17 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
         end
     end
 
-    if #dirs > 0 or #tracks > 0 then
+    if #play_list > 0 then
         table.insert(items, {
             text = is_album and _("Play album") or _("Play all"),
             bold = true,
-            callback = play_and_close(function() return Player:playList(Library.scan(dir), 1, { shuffle = false }) end),
+            callback = play_and_close(function() return Player:playList(play_list, 1, { shuffle = false }) end),
         })
         table.insert(items, {
             text = is_album and _("Shuffle album") or _("Shuffle all"),
             bold = true,
             callback = play_and_close(function()
-                return Player:playList(Library.scan(dir), 1, { shuffle = true, random_start = true })
+                return Player:playList(play_list, 1, { shuffle = true, random_start = true })
             end),
         })
     end
@@ -1160,12 +1170,10 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
             callback = play_and_close(function() return Player:playPath(path) end),
         })
     end
-    local full = {}
-    for i, t in ipairs(tracks) do full[i] = dir .. "/" .. t end
-    for i, t in ipairs(tracks) do
+    for i, path in ipairs(full) do
         table.insert(items, {
-            text = is_album and string.format("%d. %s", i, Library.songName(full[i])) or Library.prettyName(t),
-            mandatory = (t:match("%.([^.]+)$") or ""):lower(),
+            text = is_album and string.format("%d. %s", i, Library.songName(path)) or Library.prettyName(path),
+            mandatory = (path:match("%.([^./]+)$") or ""):lower(),
             -- Starts at this song; follows the Shuffle setting for the rest.
             callback = play_and_close(function() return Player:playList(full, i) end),
         })
