@@ -191,6 +191,15 @@ local m = UIManager.last()
 for i, it in ipairs(m.item_table) do print("     " .. i .. " " .. it.text) end
 check(m.item_table[1].text == "Play all" and m.item_table[3].text == "Albums/" and m.item_table[3].mandatory == "3" and m.item_table[4].text == "Singles/", "lists folders like the file browser (with counts)")
 check(m.title == "Music", "browser title")
+os.execute("mkdir -p /music/Empty/Sub")
+plugin:showBrowser("/music/Empty")
+local e = UIManager.last()
+check(e.item_table[1].text == "Play all", "a folder with subfolders offers Play all")
+e.item_table[1].callback()
+local msg = UIManager.last()
+check(not e.closed and msg.text and msg.text:match("No songs in:\n/music/Empty"), "Play all with no songs under it says so and stays open")
+os.execute("rm -rf /music/Empty")
+UIManager:close(msg); UIManager:close(e)
 local pl
 for _, it in ipairs(m.item_table) do if it.mandatory == "playlist" then pl = it end end
 check(pl ~= nil, "lists playlists")

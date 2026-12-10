@@ -600,9 +600,11 @@ function Player:endWatch()
     Watch.screen_off, Watch.muted, Watch.lid_closed, Watch.acted, Watch.idle = false, false, false, false, 0
 end
 
+--- Cheaper than status(): the watch asks every 2 seconds.
 function Player:isPlaying()
-    local st = self:status()
-    return st ~= nil and st.state == "playing"
+    if not Mpv:isRunning() then return false end
+    local p = Mpv:getProperties({ "idle-active", "pause", "path" })
+    return p ~= nil and p.path ~= nil and not p["idle-active"] and not p.pause
 end
 
 function Player:watchTick()
@@ -1277,7 +1279,16 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
     else
         for i, t in ipairs(tracks) do full[i] = dir .. "/" .. t end
     end
-    local play_list = is_album and full or Library.scan(dir)
+    -- "Play all" in a folder plays everything under it. Collecting that can
+    -- mean reading every folder below, so it's done when it's pressed.
+    local function play_list()
+        local list = is_album and full or Library.scan(dir)
+        if #list == 0 then
+            Player:showError(T(_("No songs in:\n%1"), dir))
+            return nil
+        end
+        return list
+    end
 
     local function open_dir(path)
         return function()
@@ -1292,17 +1303,21 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
         end
     end
 
-    if #play_list > 0 then
+    if #full > 0 or #dirs > 0 then
         table.insert(items, {
             text = is_album and _("Play album") or _("Play all"),
             bold = true,
-            callback = play_and_close(function() return Player:playList(play_list, 1, { shuffle = false }) end),
+            callback = play_and_close(function()
+                local list = play_list()
+                return list ~= nil and Player:playList(list, 1, { shuffle = false })
+            end),
         })
         table.insert(items, {
             text = is_album and _("Shuffle album") or _("Shuffle all"),
             bold = true,
             callback = play_and_close(function()
-                return Player:playList(play_list, 1, { shuffle = true, random_start = true })
+                local list = play_list()
+                return list ~= nil and Player:playList(list, 1, { shuffle = true, random_start = true })
             end),
         })
     end

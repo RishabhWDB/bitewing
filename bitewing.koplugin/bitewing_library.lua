@@ -107,8 +107,17 @@ local function is_dir(path) return lfs.attributes(path, "mode") == "directory" e
 function Library.isDir(path) return is_dir(path) end
 function Library.exists(path) return lfs.attributes(path, "mode") ~= nil end
 
+-- While a whole-library walk runs (Library.albums), each folder is read
+-- once: deciding what is an album looks at the same folders several times.
+local list_memo
+
 --- Lists one folder: subfolders, tracks and playlists (each naturally sorted).
+--- (Don't change the returned tables: they may be shared.)
 function Library.list(dir)
+    if list_memo and list_memo[dir] then
+        local m = list_memo[dir]
+        return m[1], m[2], m[3]
+    end
     local dirs, tracks, playlists = {}, {}, {}
     local ok, iter, state = pcall(lfs.dir, dir)
     if not ok then return dirs, tracks, playlists end
@@ -130,6 +139,7 @@ function Library.list(dir)
     table.sort(dirs, Library.naturalLess)
     table.sort(tracks, Library.naturalLess)
     table.sort(playlists, Library.naturalLess)
+    if list_memo then list_memo[dir] = { dirs, tracks, playlists } end
     return dirs, tracks, playlists
 end
 
@@ -227,7 +237,11 @@ function Library.albums(root)
             walk(dir .. "/" .. d, rel and (rel .. " / " .. d) or d, depth + 1)
         end
     end
-    walk(root, nil, 0)
+    local outer = list_memo
+    list_memo = outer or {}
+    local ok, err = pcall(walk, root, nil, 0)
+    list_memo = outer
+    if not ok then error(err) end
     table.sort(out, function(a, b) return Library.naturalLess(a.name, b.name) end)
     return out
 end
