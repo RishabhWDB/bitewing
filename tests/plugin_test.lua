@@ -343,6 +343,12 @@ local hp_toast = UIManager.last()
 check(now():match("^Paused"), "unplugging headphones pauses the music: " .. now())
 check(hp_toast.toast and hp_toast.text:match("Headphones unplugged"), "and says why")
 UIManager:close(hp_toast)
+tick(6) -- 3 seconds later
+hw_event(EV_SW, SW_HP, 1); tick(1); sleep(0.3)
+check(now():match("^Paused"), "plugging back in later doesn't start the music by itself")
+press("F11"); sleep(0.3)
+hw_event(EV_SW, SW_HP, 0); hw_event(EV_SW, SW_HP, 1); tick(1); sleep(0.3)
+check(now():match("^Playing"), "a jack flickering out/in while plugging in doesn't pause: " .. now())
 local launch = slurp("/plugin/mpv-launch.sh")
 check(launch:match("%-%-ao=pipewire,pulse,alsa,") and launch:match("PULSE_SERVER"), "mpv plays through Knulli's PipeWire (follows the jack, HDMI, Bluetooth)")
 

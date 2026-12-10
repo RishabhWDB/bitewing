@@ -100,6 +100,7 @@ inject_tab(require("ui/elements/filemanager_menu_order"))
 -- separate instances, but there is only one mpv).
 ---------------------------------------------------------------------------
 local Buttons -- the shoulder-button handler, defined further down
+local is_shown -- defined with the buttons
 
 local Player = {
     settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/bitewing.lua"),
@@ -439,8 +440,17 @@ function Player:watchTick()
         if ev == "hp_out" then
             if self:get("pause_on_unplug", true) and self:isPlaying() then
                 Mpv:command("set_property", "pause", true)
+                Watch.unplug_paused_at = Watch.ticks
                 Buttons:toast(_("Headphones unplugged. Music paused."), 3)
             end
+        elseif ev == "hp_in" then
+            -- A jack can flicker "out, in" while a plug goes in: if we paused
+            -- for that a moment ago, carry on playing.
+            if Watch.unplug_paused_at and Watch.ticks - Watch.unplug_paused_at <= 2 then
+                Mpv:command("set_property", "pause", false)
+                if is_shown(Buttons.last_toast) then UIManager:close(Buttons.last_toast) end
+            end
+            Watch.unplug_paused_at = nil
         elseif ev == "lid_close" then
             self:onLidClose()
         elseif ev == "lid_open" then
@@ -610,7 +620,7 @@ local function top_widget()
     end
 end
 
-local function is_shown(widget)
+function is_shown(widget)
     if not widget then return false end
     for _i, entry in ipairs(window_stack()) do
         if entry.widget == widget then return true end
