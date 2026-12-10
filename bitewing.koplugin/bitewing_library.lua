@@ -60,9 +60,14 @@ function Library.isGenericName(path)
         or n:match("^untitled") ~= nil
 end
 
--- "Track 2" sorts before "Track 10".
+-- "Track 2" sorts before "Track 10". Numbers are padded as text, so even
+-- very long digit runs (dates, IDs) sort correctly and never overflow.
 local function natural_key(s)
-    return (s:lower():gsub("%d+", function(d) return string.format("%012d", tonumber(d)) end))
+    return (s:lower():gsub("%d+", function(d)
+        d = d:gsub("^0+", "")
+        if #d < 20 then d = string.rep("0", 20 - #d) .. d end
+        return d
+    end))
 end
 
 function Library.naturalLess(a, b)
@@ -168,7 +173,12 @@ function Library.readPlaylist(path)
     if not f then return out end
     local base = Library.dirname(path)
     local pls = ext_of(path) == "pls"
+    local first = true
     for line in f:lines() do
+        if first then
+            line = line:gsub("^\239\187\191", "") -- UTF-8 BOM (Windows editors)
+            first = false
+        end
         line = line:gsub("\r", ""):gsub("^%s+", ""):gsub("%s+$", "")
         local entry
         if pls then

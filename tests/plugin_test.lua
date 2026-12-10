@@ -150,6 +150,14 @@ al.item_table[3].callback(); sleep(1)
 check(now() == "Playing: Gamma – Album C", "file named 'Track 01' falls back to its title tag; album still from folder: " .. now())
 check(Library.songName("1-03 Song.flac") == "Song" and Library.songName("07. Song.mp3") == "Song", "track numbers stripped from names")
 check(Library.isGenericName("/x/Track 05.mp3") and Library.isGenericName("/x/12.mp3") and not Library.isGenericName("/x/01 Real Name.mp3"), "generic file names detected")
+local sorted = { "Track 10.mp3", "Track 2.mp3", "20240101123456789012345 b.mp3", "20240101123456789012344 a.mp3", "track 02b.mp3" }
+table.sort(sorted, Library.naturalLess)
+check(table.concat(sorted, "|") == "20240101123456789012344 a.mp3|20240101123456789012345 b.mp3|Track 2.mp3|track 02b.mp3|Track 10.mp3",
+    "natural sort, including very long numbers: " .. table.concat(sorted, "|"))
+local bom = io.open("/music/bom.m3u", "w"); bom:write("\239\187\191Singles/beta.mp3\r\nAlbums/Album B/untagged song 2.ogg\r\n"); bom:close()
+local bl = Library.readPlaylist("/music/bom.m3u")
+os.remove("/music/bom.m3u")
+check(#bl == 2 and bl[1] == "/music/Singles/beta.mp3", "playlist saved with a BOM and Windows line endings keeps its first song")
 check(Library.albumName("/music/Albums/loose.mp3", "/music") == nil and Library.albumName("/music/Albums/A/x.mp3", "/music") == "A", "album from folder, none for loose songs")
 
 print("== browser")
