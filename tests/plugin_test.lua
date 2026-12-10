@@ -294,6 +294,34 @@ check(table.concat(queue_files(), "|") == table.concat(natural, "|") and Mpv:com
 Bitewing.Player:saveState()
 check(Bitewing.Player.queue_settings:readSetting("order") == nil, "not shuffled: no album order saved")
 UIManager.runTasks(); UIManager.tasks = {}
+-- Shuffle changed while stopped: resume follows it, same song, same spot.
+item("bitewing_playall").callback(); sleep(0.3)
+item("bitewing_next").callback(); sleep(0.3)
+Mpv:command("seek", 12, "absolute"); sleep(0.3)
+local song = Mpv:command("get_property", "path")
+item("bitewing_stop").callback()
+item("bitewing_shuffle").callback() -- on, while stopped
+item("bitewing_toggle").callback(); sleep(0.5)
+local tpos = Mpv:command("get_property", "time-pos")
+check(Mpv:command("get_property", "path") == song and Mpv:command("get_property", "playlist-pos") == 0
+    and type(tpos) == "number" and tpos >= 11 and tpos < 16,
+    "Shuffle turned on while stopped: resume shuffles, same song first, same spot (" .. tostring(tpos) .. ")")
+item("bitewing_shuffle").callback() -- off
+sleep(0.3)
+check(table.concat(queue_files(), "|") == table.concat(natural, "|") and Mpv:command("get_property", "path") == song,
+    "and turning it off again puts the songs in order")
+item("bitewing_shuffle").callback() -- on: the queue is shuffled now
+sleep(0.3)
+song = Mpv:command("get_property", "path")
+Mpv:command("seek", 12, "absolute"); sleep(0.3)
+item("bitewing_stop").callback()
+item("bitewing_shuffle").callback() -- off, while stopped
+item("bitewing_toggle").callback(); sleep(0.5)
+tpos = Mpv:command("get_property", "time-pos")
+check(table.concat(queue_files(), "|") == table.concat(natural, "|") and Mpv:command("get_property", "path") == song
+    and type(tpos) == "number" and tpos >= 11 and tpos < 16,
+    "Shuffle turned off while stopped: resume plays in order, same song, same spot (" .. tostring(tpos) .. ")")
+UIManager.runTasks(); UIManager.tasks = {}
 item("bitewing_playall").callback(); sleep(0.5)
 
 print("== stop + resume where you left off")

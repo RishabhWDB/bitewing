@@ -361,23 +361,35 @@ function Player:resume()
         end
     end
     if #existing == 0 then return self:playAll() end
+    -- Only seek if the song we stopped in is still there (songs before it
+    -- may have been deleted, which shifts its place in the queue).
+    local opts = { start_time = found and self:get("last_time", 0) or 0 }
     -- A shuffled queue also has its album order saved.
     local order = self.queue_settings:readSetting("order")
     local album_order
-    if type(order) == "table" and self:shuffleOn() then
+    if type(order) == "table" then
         album_order = {}
         for _i, p in ipairs(order) do
             if here[p] then table.insert(album_order, p) end
         end
         if #album_order ~= #existing then album_order = nil end
     end
-    return self:playList(existing, index, {
-        keep_order = true,
-        order = album_order,
-        -- Only seek if the song we stopped in is still there (songs before it
-        -- may have been deleted, which shifts its place in the queue).
-        start_time = found and self:get("last_time", 0) or 0,
-    })
+    -- Shuffle may have been switched while nothing played: follow it.
+    if album_order and self:shuffleOn() then
+        -- Shuffled, and still meant to be: the same queue.
+        opts.keep_order, opts.order = true, album_order
+    elseif album_order then
+        -- Shuffle was turned off: album order, from the same song.
+        local song = existing[index]
+        for i, p in ipairs(album_order) do
+            if p == song then index = i; break end
+        end
+        existing, opts.keep_order = album_order, true
+    elseif not self:shuffleOn() then
+        opts.keep_order = true
+    end
+    -- (Shuffle was turned on: playList shuffles, the same song first.)
+    return self:playList(existing, index, opts)
 end
 
 function Player:toggle()
