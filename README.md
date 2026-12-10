@@ -29,7 +29,8 @@ your book to change the song.
 - **Close the lid and keep listening.** The screen turns off and the music
   keeps playing. The shoulder buttons still work with the lid shut. Open the
   lid and the screen comes back. With nothing playing, the lid suspends the
-  device as usual.
+  device as usual. With a TV plugged in (HDMI), closing the lid only turns
+  the built-in screen off.
 - **Headphone-friendly.** Sound goes through the system's own audio (PipeWire
   or PulseAudio, else ALSA), so
   plugging in headphones switches over automatically and the volume buttons
@@ -38,7 +39,7 @@ your book to change the song.
 - **Folder browser** for anything else, including `.m3u` / `.pls` playlists.
 - **Up next**: see the queue and jump to any song.
 - **Picks up where you left off**: same song, same spot, the next time you
-  press play.
+  press play. Changed Shuffle in the meantime? Resume follows it.
 - **Nothing in KOReader is lost.** The D-pad still turns pages and now also
   moves left/right between buttons, which the shoulder buttons used to do.
 - **One-step install** from the Ports menu, and a one-step uninstaller that
@@ -103,7 +104,10 @@ breaks elsewhere.
 - **Lid**: on Knulli/Batocera and on systemd systems such as ROCKNIX, music
   keeps playing with the lid shut and the screen turns off. Elsewhere the
   system does what it always does when the lid closes (usually sleep), and
-  the setting is ignored.
+  the setting is greyed out.
+- **ROCKNIX with "suspend mode" off** uses ROCKNIX's own "fake suspend",
+  which mutes the sound and freezes the running app when the lid closes.
+  Bitewing can't stop that. ROCKNIX's default suspend mode works as above.
 - **mpv** has to be on the system. Knulli and ROCKNIX ship it; the installer
   warns you if it can't find it.
 - **Two shoulder buttons only?** Use **Music settings → Shoulder buttons** to
@@ -180,9 +184,11 @@ names.
   setting is saved in `/userdata/system/.bitewing-lid` and put back when the
   music stops or KOReader exits. If KOReader crashes, the watchdog puts it
   back. On systemd systems (ROCKNIX) Bitewing holds a `systemd-inhibit` lock
-  on the lid switch instead, follows logind's `HandleLidSwitch` when nothing
-  plays, and turns the screen off through `/sys/class/backlight`. The lock
-  ends by itself when KOReader exits.
+  on the lid switch instead, follows logind's `HandleLidSwitch*` settings
+  when nothing plays, and turns the screen off through
+  `/sys/class/backlight`. The lock ends by itself when KOReader exits. With
+  an HDMI screen connected, closing the lid only turns the built-in screen
+  off, as Knulli's `lid-control` and logind do.
 - **Battery saver**: after 5 minutes with no button presses, Knulli's battery
   saver mutes the sound, then suspends 15 minutes later. While music plays,
   Bitewing keeps a `/var/run/battery-saver/bitewing.pause` file so the
@@ -193,6 +199,10 @@ names.
   the system handles switching between speaker, headphones, HDMI and
   Bluetooth. Bitewing listens for the kernel's headphone-jack event
   (`SW_HEADPHONE_INSERT`) and pauses when headphones are pulled out.
+- **Resume**: the queue is saved in KOReader's `settings/bitewing-queue.lua`
+  when it changes, and the song and spot in `settings/bitewing.lua` when
+  they change (never while paused), so the SD card isn't written to every
+  few seconds.
 - **Tab**: the plugin adds its own entry to KOReader's top-menu tab list, so
   it appears as a regular tab in both the reader and the file browser.
 
@@ -245,9 +255,9 @@ This runs the plugin against a real mpv, with KOReader's real menu code. It
 covers playback, albums and song naming, the menus, the shoulder buttons and
 D-pad behaviour, the lid and headphone handling (with simulated input
 events, on Knulli and on a systemd system), the watchdog and crash cleanup,
-and the installer and uninstaller against PortMaster's real `koreader.gptk`
-on simulated SD cards laid out like Knulli, ROCKNIX, ArkOS, muOS, TrimUI and
-spruce.
+the audio-socket lookup (Knulli and ROCKNIX), and the installer and
+uninstaller against PortMaster's real `koreader.gptk` on simulated SD cards
+laid out like Knulli, ROCKNIX, ArkOS, muOS, TrimUI and spruce.
 
 ```bash
 ./tools/screenshots/take.sh
@@ -270,6 +280,8 @@ say how it went.
 
 Other systems have been tested the same way (simulated SD cards and
 simulated lid events), not on real devices yet.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## License
 
