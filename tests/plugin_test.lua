@@ -322,6 +322,11 @@ check(pos_now == idx_before and type(t) == "number" and t < 3,
     "resuming at a song's very end goes on to the next song from 0:00 (song " .. tostring(pos_now) .. ", " .. tostring(t) .. ")")
 UIManager.runTasks(); UIManager.tasks = {}
 
+-- Play pressed straight after Stop starts a fresh player.
+item("bitewing_stop").callback()
+item("bitewing_toggle").callback(); sleep(1)
+check(now():match("^Playing"), "Play straight after Stop plays: " .. now())
+UIManager.runTasks(); UIManager.tasks = {}
 -- Autosave only writes what changed.
 item("bitewing_toggle").callback(); sleep(0.3) -- pause
 local P0 = Bitewing.Player

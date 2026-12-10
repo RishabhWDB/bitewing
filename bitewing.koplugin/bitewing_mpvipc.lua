@@ -185,9 +185,14 @@ function MpvIPC:getProperties(names)
     return out
 end
 
+--- Stops mpv and waits (up to 2 s) until it is gone, so that playing
+--- again straight away starts a new mpv instead of talking to this one.
 function MpvIPC:quit()
-    if self:isRunning() then
-        self:request({ { "quit" } }, 300)
+    if not self:isRunning() then return end
+    self:request({ { "quit" } }, 300)
+    for _ = 1, 40 do
+        if not self:isRunning() then return end
+        MpvIPC.sleep(50)
     end
 end
 
