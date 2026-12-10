@@ -42,11 +42,12 @@ echo; echo "### watchdog: Knulli's lid setting is put back if KOReader crashes"
 mkdir -p /tmp/fakebin
 printf '#!/bin/sh\necho "$@" >> /tmp/settings.log\n' > /tmp/fakebin/batocera-settings-set
 printf '#!/bin/sh\necho "$@" >> /tmp/brightness.log\n' > /tmp/fakebin/batocera-brightness
+printf '#!/bin/sh\necho "$@" >> /tmp/audio.log\n' > /tmp/fakebin/batocera-audio
 chmod +x /tmp/fakebin/*
 sleep 300 & FAKE=$!
 echo "dispoff $FAKE" > /tmp/lidsave
-touch /tmp/bitewing.pause
-PATH=/tmp/fakebin:$PATH BITEWING_LID_SAVE=/tmp/lidsave BITEWING_PAUSE_FILE=/tmp/bitewing.pause \
+touch /tmp/bitewing.pause /tmp/muted-flag
+PATH=/tmp/fakebin:$PATH BITEWING_LID_SAVE=/tmp/lidsave BITEWING_PAUSE_FILE=/tmp/bitewing.pause BITEWING_MUTE_FLAG=/tmp/muted-flag \
     sh /plugin/mpv-launch.sh $FAKE /tmp/wd2.sock 50 /tmp/wd2.log >/dev/null 2>&1 &
 sleep 1.5
 kill $FAKE
@@ -55,6 +56,7 @@ check "lid action restored to the user's choice" grep -qx "system.lid dispoff" /
 check "lid backup removed" test ! -e /tmp/lidsave
 check "battery-saver pause removed" test ! -e /tmp/bitewing.pause
 check "screen turned back on" grep -qx "dispon" /tmp/brightness.log
+check "sound unmuted (the lid had muted it)" bash -c "grep -qx 'setSystemVolume unmute' /tmp/audio.log && test ! -e /tmp/muted-flag"
 
 echo; echo "### other systems: install, music folder, buttons, uninstall"
 # Simulated SD cards laid out like PortMaster on each system (ports folder

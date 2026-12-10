@@ -487,8 +487,9 @@ cmds = {}
 press("F11"); sleep(0.3)
 hw_event(EV_KEY, KEY_INSERT, 1); tick(1)
 check(ran("setSystemVolume mute") and ran("dispoff"), "lid closed with music paused: screen off + muted, as Knulli would")
+check(exists(Device.mute_flag), "remembers it muted (for the crash cleanup)")
 press("F11"); sleep(0.3); tick(4)
-check(ran("setSystemVolume unmute") and now():match("^Playing"), "playing again with the lid shut unmutes")
+check(ran("setSystemVolume unmute") and now():match("^Playing") and not exists(Device.mute_flag), "playing again with the lid shut unmutes")
 hw_event(EV_KEY, KEY_DELETE, 1); tick(1)
 f = io.open(Device.lid_save, "w"); f:write(saved_lid); f:close()
 

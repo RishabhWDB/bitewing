@@ -65,9 +65,9 @@ if kill -0 "$MPID" 2>/dev/null; then
     kill -0 "$MPID" 2>/dev/null && kill -9 "$MPID" 2>/dev/null
 fi
 
-# If KOReader crashed, undo what Bitewing changed on Knulli (normally the
-# plugin does this itself): the lid action, the battery-saver pause and a
-# screen that was turned off with the lid closed.
+# If KOReader crashed, undo what Bitewing changed (normally the plugin does
+# this itself): Knulli's lid action, the battery-saver pause, sound muted
+# and a screen turned off with the lid closed.
 if ! kill -0 "$KPID" 2>/dev/null; then
     LIDSAVE="${BITEWING_LID_SAVE:-/userdata/system/.bitewing-lid}"
     if [ -f "$LIDSAVE" ]; then
@@ -80,6 +80,11 @@ if ! kill -0 "$KPID" 2>/dev/null; then
         fi
     fi
     rm -f "${BITEWING_PAUSE_FILE:-/var/run/battery-saver/bitewing.pause}"
+    MUTED="${BITEWING_MUTE_FLAG:-/tmp/bitewing-muted}"
+    if [ -f "$MUTED" ]; then
+        batocera-audio setSystemVolume unmute >/dev/null 2>&1
+        rm -f "$MUTED"
+    fi
     if command -v batocera-brightness >/dev/null 2>&1; then
         batocera-brightness dispon >/dev/null 2>&1
     elif [ -f /tmp/bitewing-backlight ]; then

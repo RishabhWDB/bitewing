@@ -401,8 +401,11 @@ function Device:screenOn()
     self.sh("(" .. self:screenCommand(true) .. ") >/dev/null 2>&1 &")
 end
 
+Device.mute_flag = "/tmp/bitewing-muted" -- so mpv-launch.sh can unmute after a crash
+
 function Device:muteSystem(on)
     if not self:has("batocera-audio") then return end
+    if on then write_file(self.mute_flag, "bitewing\n") else os.remove(self.mute_flag) end
     self.sh("batocera-audio setSystemVolume " .. (on and "mute" or "unmute") .. " >/dev/null 2>&1 &")
 end
 
