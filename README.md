@@ -3,10 +3,11 @@
 **Listen to music while you read in KOReader on your handheld.**
 
 Bitewing is a [KOReader](https://github.com/koreader/koreader) plugin that adds
-a music player as a new tab in KOReader's top menu. It's made for the
-**Anbernic RG34XXSP** running **[Knulli](https://knulli.org)** with KOReader from
-**[PortMaster](https://portmaster.games)**. You no longer have to close your book
-to change the song.
+a music player as a new tab in KOReader's top menu. It was made for the
+**Anbernic RG34XXSP** running **[Knulli](https://knulli.org)**, and it works on
+any handheld that runs KOReader from **[PortMaster](https://portmaster.games)**
+(see [Supported systems](#supported-systems)). You no longer have to close
+your book to change the song.
 
 ![Bitewing in KOReader: reading with music, the music panel, the Music tab and the album list](docs/screenshots/overview.png)
 
@@ -29,7 +30,8 @@ to change the song.
   keeps playing. The shoulder buttons still work with the lid shut. Open the
   lid and the screen comes back. With nothing playing, the lid suspends the
   device as usual.
-- **Headphone-friendly.** Sound goes through Knulli's own audio system, so
+- **Headphone-friendly.** Sound goes through the system's own audio (PipeWire
+  or PulseAudio, else ALSA), so
   plugging in headphones switches over automatically and the volume buttons
   work. Pulling the headphones out pauses the music instead of blasting it
   from the speaker.
@@ -42,19 +44,21 @@ to change the song.
 - **One-step install** from the Ports menu, and a one-step uninstaller that
   restores everything.
 - Plays MP3, FLAC, OGG, Opus, M4A/AAC, WAV and more, using the `mpv` player
-  that ships with Knulli.
+  that ships with Knulli, ROCKNIX and most handheld systems.
 
 ## Install
 
-You need Knulli with **KOReader installed from PortMaster**.
+You need **KOReader installed from PortMaster**. The instructions use
+Knulli's folders; see [Supported systems](#supported-systems) for the others.
 
 1. Download **`Bitewing-*.zip`** from the
    [Releases page](https://github.com/RishabhWDB/bitewing/releases)
    and unzip it.
 2. Copy **`Install Bitewing.sh`** and the **`bitewing.koplugin`** folder into
-   the `ports` folder on your SD card (`/userdata/roms/ports`).
-3. Copy your music into the `music` folder (`/userdata/music`), one folder
-   per album:
+   the `ports` folder on your SD card (`/userdata/roms/ports` on Knulli), the
+   one KOReader's own `koreader` folder is in.
+3. Copy your music into the `music` folder (`/userdata/music` on Knulli), one
+   folder per album. The installer creates it and tells you where it is:
 
    ```
    music/
@@ -76,6 +80,40 @@ You need Knulli with **KOReader installed from PortMaster**.
 
 > If you update KOReader through PortMaster, run the installer again. Updates
 > replace KOReader's plugin folder and button mapping.
+
+## Supported systems
+
+There is one Bitewing for every system. It finds out what it's running on
+and uses what's there, so nothing is lost on the RG34XXSP and nothing
+breaks elsewhere.
+
+| System | Ports folder | Music folder | Lid & auto-sleep |
+| --- | --- | --- | --- |
+| **Knulli**, Batocera | `/userdata/roms/ports` | `/userdata/music` | Yes, through Knulli's lid setting and battery saver |
+| **ROCKNIX** | `/storage/roms/ports` (or `/roms/ports`) | `/storage/roms/music` | Yes, through systemd (logind) |
+| **ArkOS**, AmberELEC | `/roms/ports` (`/roms2/ports` with two cards) | `/roms/music` (`/roms2/music`) | Lid left to the system |
+| **muOS** | `/mnt/mmc/ports` (or `/mnt/sdcard/ports`) | `/mnt/mmc/music` | Lid left to the system |
+| **TrimUI** | `/mnt/SDCARD/Data/ports` | `/mnt/SDCARD/Data/music` | Lid left to the system |
+| **spruce** | `/mnt/SDCARD/Roms/ports` | `/mnt/SDCARD/Roms/music` | Lid left to the system |
+
+- The **music folder** is a `music` folder next to the ports folder. If you
+  already have one called `Music` or `MUSIC` there, Bitewing uses that.
+- **Everything else** (the Music tab, the panel, albums, shoulder buttons,
+  headphone pause, resume) works the same everywhere.
+- **Lid**: on Knulli/Batocera and on systemd systems such as ROCKNIX, music
+  keeps playing with the lid shut and the screen turns off. Elsewhere the
+  system does what it always does when the lid closes (usually sleep), and
+  the setting is ignored.
+- **mpv** has to be on the system. Knulli and ROCKNIX ship it; the installer
+  warns you if it can't find it.
+- **Two shoulder buttons only?** Use **Music settings → Shoulder buttons** to
+  put play/pause and the music panel on L1/R1.
+- PortMaster's KOReader is for 64-bit (aarch64) handhelds, so Bitewing is
+  too.
+
+Screen sizes from 480×320 to 1280×720, square ones included, have been
+checked with the real KOReader: see
+[`docs/screenshots/sizes/`](docs/screenshots/sizes/).
 
 ## Buttons
 
@@ -123,7 +161,7 @@ names.
 
 ## How it works
 
-- **Playback**: Bitewing starts Knulli's `mpv` as a hidden, audio-only player
+- **Playback**: Bitewing starts the system's `mpv` as a hidden, audio-only player
   and controls it through mpv's IPC socket, using LuaJIT's FFI, so it needs
   no extra libraries. A small watchdog stops mpv as soon as KOReader closes
   or crashes.
@@ -141,12 +179,17 @@ names.
   and `dispon`. If not, it does whatever your lid setting says. The original
   setting is saved in `/userdata/system/.bitewing-lid` and put back when the
   music stops or KOReader exits. If KOReader crashes, the watchdog puts it
-  back.
+  back. On systemd systems (ROCKNIX) Bitewing holds a `systemd-inhibit` lock
+  on the lid switch instead, follows logind's `HandleLidSwitch` when nothing
+  plays, and turns the screen off through `/sys/class/backlight`. The lock
+  ends by itself when KOReader exits.
 - **Battery saver**: after 5 minutes with no button presses, Knulli's battery
   saver mutes the sound, then suspends 15 minutes later. While music plays,
   Bitewing keeps a `/var/run/battery-saver/bitewing.pause` file so the
-  battery saver waits.
-- **Headphones**: mpv plays through Knulli's PipeWire, the same as games, so
+  battery saver waits. On systemd systems it holds an `idle` inhibitor lock
+  instead.
+- **Headphones**: mpv plays through PipeWire (or PulseAudio, else ALSA), the
+  same as games, so
   the system handles switching between speaker, headphones, HDMI and
   Bluetooth. Bitewing listens for the kernel's headphone-jack event
   (`SW_HEADPHONE_INSERT`) and pauses when headphones are pulled out.
@@ -158,33 +201,37 @@ names.
 | [`bitewing.koplugin/main.lua`](bitewing.koplugin/main.lua) | Music tab, music panel, browser, queue, buttons, settings |
 | [`bitewing.koplugin/bitewing_mpvipc.lua`](bitewing.koplugin/bitewing_mpvipc.lua) | mpv JSON-IPC client (LuaJIT FFI) |
 | [`bitewing.koplugin/bitewing_library.lua`](bitewing.koplugin/bitewing_library.lua) | Albums, folders, playlists, song names, natural sorting |
-| [`bitewing.koplugin/bitewing_device.lua`](bitewing.koplugin/bitewing_device.lua) | Lid, headphone jack and battery saver on Knulli |
+| [`bitewing.koplugin/bitewing_device.lua`](bitewing.koplugin/bitewing_device.lua) | Lid, headphone jack and auto-sleep (Knulli, systemd, or neither) |
 | [`bitewing.koplugin/mpv-launch.sh`](bitewing.koplugin/mpv-launch.sh) | Starts mpv on PipeWire and stops it when KOReader exits; cleans up after a crash |
 | [`Install Bitewing.sh`](Install%20Bitewing.sh) | Installer (plugin, tab icon, button mapping, music folder) |
 | [`extras/Uninstall Bitewing.sh`](extras/Uninstall%20Bitewing.sh) | Uninstaller (removes the plugin, restores the button mapping) |
 
 ## Uninstall
 
-Copy `extras/Uninstall Bitewing.sh` into `ports` and run it from **Ports**. It
+Copy `extras/Uninstall Bitewing.sh` into your ports folder and run it from
+**Ports**. It
 removes the plugin and puts the original button mapping back.
 
 ## Troubleshooting
 
-- **"Could not start the music player"**: Bitewing uses Knulli's built-in
-  `mpv`. If the message says mpv is missing, update Knulli. mpv's log is at
-  `/tmp/bitewing.log`.
+- **"Could not start the music player"**: Bitewing uses the system's
+  built-in `mpv`. If the message says mpv is missing, update your system or
+  install mpv. mpv's log is at `/tmp/bitewing.log`.
 - **Shoulder buttons still turn pages**: run **Install Bitewing** again. Check
-  that `/userdata/roms/ports/koreader/koreader.gptk` contains `l1 = f8`.
-- **No music found**: put albums in `/userdata/music/Albums`, or pick another
+  that `koreader/koreader.gptk` in your ports folder contains `l1 = f8`.
+- **No music found**: put albums in `music/Albums` (the installer says where),
+  or pick another
   folder in **Music settings → Music folder**.
 - **Closing the lid suspends even while music plays**: check that **Music
   settings → Keep playing when the lid is closed** is on. If it still
-  happens, please open an issue. Your Knulli version may report the lid
-  differently.
+  happens, please open an issue. Your system may report the lid differently.
+  Outside Knulli/Batocera and systemd systems the lid is left to the system
+  (see [Supported systems](#supported-systems)).
 - **No sound in headphones**: try the volume buttons first. They control
-  Knulli's system volume, which is separate from Bitewing's own volume. mpv's
+  the system volume, which is separate from Bitewing's own volume. mpv's
   log is at `/tmp/bitewing.log`.
-- **Installer log**: `/userdata/system/logs/bitewing-install.log`.
+- **Installer log**: `/userdata/system/logs/bitewing-install.log` on Knulli,
+  otherwise `bitewing-install.log` next to the installer.
 
 ## Development
 
@@ -197,8 +244,10 @@ Both scripts need Docker.
 This runs the plugin against a real mpv, with KOReader's real menu code. It
 covers playback, albums and song naming, the menus, the shoulder buttons and
 D-pad behaviour, the lid and headphone handling (with simulated input
-events), the watchdog and crash cleanup, and the installer and uninstaller
-against PortMaster's real `koreader.gptk`.
+events, on Knulli and on a systemd system), the watchdog and crash cleanup,
+and the installer and uninstaller against PortMaster's real `koreader.gptk`
+on simulated SD cards laid out like Knulli, ROCKNIX, ArkOS, muOS, TrimUI and
+spruce.
 
 ```bash
 ./tools/screenshots/take.sh
@@ -206,7 +255,8 @@ against PortMaster's real `koreader.gptk`.
 
 This runs the official KOReader Linux build with Bitewing on a virtual
 720×480 screen, walks through the UI and saves the screenshots above to
-`docs/screenshots/`.
+`docs/screenshots/`. `./tools/screenshots/take.sh sizes` does the same at
+other handhelds' screen sizes, using buttons only.
 
 ## Status
 
@@ -218,8 +268,8 @@ simulated events. If you try
 it, please [open an issue](https://github.com/RishabhWDB/bitewing/issues) to
 say how it went.
 
-Other Knulli/PortMaster handhelds with shoulder buttons should work the same
-way, but they haven't been tested.
+Other systems have been tested the same way (simulated SD cards and
+simulated lid events), not on real devices yet.
 
 ## License
 
