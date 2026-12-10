@@ -67,6 +67,11 @@ end
 
 MpvIPC.koreader_pid = C.getpid()
 
+--- Waits `ms` milliseconds (poll() with no descriptors: portable).
+function MpvIPC.sleep(ms)
+    C.poll(ffi.new("struct pollfd[1]"), 0, ms)
+end
+
 --- Starts mpv if it is not already running. Returns true, or nil and an error.
 function MpvIPC:start(plugin_dir, volume)
     if self:isRunning() then return true end
@@ -80,8 +85,7 @@ function MpvIPC:start(plugin_dir, volume)
     -- Wait up to ~5 s for the socket to accept connections.
     for _ = 1, 50 do
         if self:isRunning() then return true end
-        local pfd = ffi.new("struct pollfd[1]")
-        C.poll(pfd, 0, 100) -- portable 100 ms sleep
+        MpvIPC.sleep(100)
     end
     local reason = "mpv did not start"
     local f = io.open(self.log_path, "r")

@@ -280,6 +280,25 @@ item("bitewing_toggle").callback(); sleep(1.5)
 t = Mpv:command("get_property", "time-pos")
 check(now():match("Second Wind") and type(t) == "number" and t >= 11 and t < 16, "resume skips a deleted song and keeps the spot (" .. tostring(t) .. ")")
 UIManager.runTasks()
+-- Skipping right after resuming: the next song starts at 0:00, not at the
+-- resumed spot.
+item("bitewing_stop").callback(); sleep(0.5)
+item("bitewing_toggle").callback()
+item("bitewing_next").callback(); sleep(0.7)
+t = Mpv:command("get_property", "time-pos")
+check(type(t) == "number" and t < 3, "next straight after resume starts at 0:00 (" .. tostring(t) .. ")")
+UIManager.runTasks(); UIManager.tasks = {}
+-- Stopped in the last seconds of a song: resume plays the next song from
+-- the start instead of skipping through the queue.
+item("bitewing_stop").callback(); sleep(0.5)
+local idx_before = settings:readSetting("last_index")
+settings:saveSetting("last_time", 39.5); settings:flush()
+item("bitewing_toggle").callback(); sleep(1.5)
+t = Mpv:command("get_property", "time-pos")
+local pos_now = Mpv:command("get_property", "playlist-pos")
+check(pos_now == idx_before and type(t) == "number" and t < 3,
+    "resuming at a song's very end goes on to the next song from 0:00 (song " .. tostring(pos_now) .. ", " .. tostring(t) .. ")")
+UIManager.runTasks(); UIManager.tasks = {}
 
 print("== RG34XXSP shoulder buttons (gptokeyb sends F8..F11)")
 local Event = require("ui/event")

@@ -212,10 +212,9 @@ function Player:playList(paths, index, opts)
     for _i, p in ipairs(paths) do f:write(p, "\n") end
     f:close()
 
-    local start = opts.start_time and opts.start_time > 1 and tostring(math.floor(opts.start_time)) or "none"
+    local wanted = paths[index]
     Mpv:request({
         { "set_property", "pause", true },
-        { "set_property", "start", start },
         { "loadlist", QUEUE_FILE, "replace" },
     })
     if shuffle and #paths > 1 then
@@ -235,13 +234,50 @@ function Player:playList(paths, index, opts)
     end
     local ok = Mpv:command("playlist-play-index", index - 1)
     if not ok then Mpv:command("set_property", "playlist-pos", index - 1) end
-    Mpv:command("set_property", "pause", opts.paused == true)
-    if start ~= "none" then
-        -- "start" applies to every file mpv opens; clear it once this one is loaded.
-        UIManager:scheduleIn(3, function() Mpv:command("set_property", "start", "none") end)
+    if opts.start_time and opts.start_time > 1 then
+        -- Resume: open the song paused, jump to the saved spot, then play.
+        -- (Not mpv's "start" option: that applies to every song mpv opens
+        -- until it is cleared, so skipping right away, or a song that ends
+        -- at once, would start the next songs at the same spot.)
+        self:seekWhenLoaded(index - 1, wanted, math.floor(opts.start_time), opts.paused == true)
+    else
+        Mpv:command("set_property", "pause", opts.paused == true)
     end
     self:saveState()
     return true
+end
+
+--- Seeks to `time` in the song at queue position `pos` (0-based, `path`)
+--- as soon as mpv has opened it, then plays (unless `stay_paused`). Gives
+--- up if another song was picked meanwhile.
+function Player:seekWhenLoaded(pos, path, time, stay_paused)
+    local function play()
+        if not stay_paused then Mpv:command("set_property", "pause", false) end
+    end
+    local function try()
+        local p = Mpv:getProperties({ "playlist-pos", "path", "time-pos" })
+        if not p then return true end -- mpv is gone
+        -- (mpv's "path" still names the old song for a moment after a
+        -- switch, but "playlist-pos" changes at once.)
+        if p["playlist-pos"] ~= pos then play(); return true end -- skipped
+        if p.path ~= path or type(p["time-pos"]) ~= "number" then return false end
+        Mpv:command("seek", time, "absolute")
+        play()
+        return true
+    end
+    -- A local file usually opens within a few milliseconds.
+    for _i = 1, 10 do
+        if try() then return end
+        Mpv.sleep(50)
+    end
+    local tries = 0
+    local function later()
+        tries = tries + 1
+        if try() then return end
+        if tries >= 25 then play(); return end -- not open after 5 s: play from the start
+        UIManager:scheduleIn(0.2, later)
+    end
+    UIManager:scheduleIn(0.2, later)
 end
 
 function Player:playPath(path, index)
