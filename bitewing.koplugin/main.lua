@@ -572,7 +572,8 @@ function Player:onLidClose()
     end
 end
 
--- What Knulli would have done on lid close (suspend, unless changed).
+-- What the system would have done on lid close (suspend, unless changed;
+-- with a TV plugged in, just the built-in screen off).
 function Player:lidFallback()
     Watch.acted = true
     local mode = Device:originalLidMode()
@@ -585,6 +586,10 @@ function Player:lidFallback()
         Device:screenOff()
         Device:muteSystem(true)
         Watch.screen_off, Watch.muted = true, true
+    elseif mode == "screenoff" then
+        -- Docked to a TV: only the built-in screen goes off.
+        Device:screenOff()
+        Watch.screen_off = true
     elseif mode == "shutdown" then
         self:saveState()
         Device:shutdown()

@@ -201,6 +201,10 @@ Device.systemd_dir = "/run/systemd/system"
 Device.logind_conf = "/etc/systemd/logind.conf"
 Device.backlight_dir = "/sys/class/backlight"
 Device.backlight_save = "/tmp/bitewing-backlight"
+-- Knulli's lid-control reads the H700's HDMI state here.
+Device.hdmi_state_file = "/sys/devices/platform/soc/6000000.hdmi/extcon/hdmi/state"
+Device.drm_dir = "/sys/class/drm"
+Device.power_dir = "/sys/class/power_supply"
 
 function Device:has(name)
     self._has = self._has or {}
@@ -225,8 +229,41 @@ function Device:canControlLid()
     return self:backend() ~= false
 end
 
--- logind's HandleLidSwitch= (the last one wins, drop-ins after the main file).
-function Device:logindLidMode()
+local function first_line(path)
+    local text = read_file(path)
+    return text and text:match("[^\n]*"):match("^%s*(.-)%s*$")
+end
+
+--- Is an external screen (HDMI / DisplayPort) plugged in? With one, closing
+--- the lid only turns the built-in screen off: Knulli does that, and
+--- logind's HandleLidSwitchDocked is "ignore" by default.
+function Device:docked()
+    local state = read_file(self.hdmi_state_file)
+    if state then return not state:match("HDMI=0") end
+    local ok, iter, st = pcall(lfs.dir, self.drm_dir)
+    if not ok then return false end
+    for name in iter, st do
+        if (name:match("%-HDMI%-") or name:match("%-DP%-")) and first_line(self.drm_dir .. "/" .. name .. "/status") == "connected" then
+            return true
+        end
+    end
+    return false
+end
+
+-- Charging from a wall plug or USB (logind's HandleLidSwitchExternalPower).
+function Device:onExternalPower()
+    local ok, iter, st = pcall(lfs.dir, self.power_dir)
+    if not ok then return false end
+    for name in iter, st do
+        local dir = self.power_dir .. "/" .. name
+        local kind = first_line(dir .. "/type")
+        if (kind == "Mains" or kind == "USB") and first_line(dir .. "/online") == "1" then return true end
+    end
+    return false
+end
+
+-- logind's lid settings (the last one wins, drop-ins after the main file).
+function Device:logindSettings()
     local files = { self.logind_conf }
     local ok, iter, state = pcall(lfs.dir, self.logind_conf .. ".d")
     if ok then
@@ -237,21 +274,38 @@ function Device:logindLidMode()
         table.sort(extra)
         for _i, f in ipairs(extra) do table.insert(files, f) end
     end
-    local value = "suspend" -- logind's default
+    local values = {}
     for _i, f in ipairs(files) do
         for line in (read_file(f) or ""):gmatch("[^\n]+") do
-            local v = line:match("^%s*HandleLidSwitch%s*=%s*(%S+)")
-            if v then value = v end
+            local k, v = line:match("^%s*(HandleLidSwitch%a*)%s*=%s*(%S+)")
+            if k then values[k] = v end
         end
+    end
+    return values
+end
+
+function Device:logindLidMode(docked)
+    local conf = self:logindSettings()
+    local value
+    if docked then
+        value = conf.HandleLidSwitchDocked or "ignore"
+    elseif conf.HandleLidSwitchExternalPower and self:onExternalPower() then
+        value = conf.HandleLidSwitchExternalPower
+    else
+        value = conf.HandleLidSwitch or "suspend"
     end
     if value == "ignore" or value == "lock" then return "none" end
     if value == "poweroff" or value == "halt" then return "shutdown" end
     return "suspend"
 end
 
---- What the system would do on lid close (before Bitewing took the lid).
+--- What the system would do on lid close (before Bitewing took the lid):
+--- "suspend", "shutdown", "dispoff" (screen off + mute), "screenoff" (just
+--- the built-in screen, when docked) or "none".
 function Device:originalLidMode()
-    if self:backend() == "systemd" then return self:logindLidMode() end
+    local docked = self:docked()
+    if self:backend() == "systemd" then return self:logindLidMode(docked) end
+    if docked then return "screenoff" end -- Knulli's lid-control, with HDMI
     local saved = read_file(self.lid_save)
     local mode = saved and saved:match("^(%S+)")
     if mode and LID_MODES[mode] then return mode end

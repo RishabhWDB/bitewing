@@ -18,6 +18,8 @@ Device.input_dir = "/tmp/fakeinput"
 Device.accept_unknown = true
 Device.pause_file = "/tmp/bs/bitewing.pause"
 Device.lid_save = "/tmp/usersys/.bitewing-lid"
+Device.hdmi_state_file = "/tmp/hdmi-state" -- no TV plugged in
+do local h = io.open(Device.hdmi_state_file, "w"); h:write("HDMI=0\n"); h:close() end
 local cmds, lid_setting = {}, "suspend"
 Device.sh = function(c)
     table.insert(cmds, c)
@@ -408,9 +410,23 @@ hw_event(EV_KEY, KEY_DELETE, 1); tick(1)
 check(ran("dispon"), "screen on after waking")
 press("F11"); sleep(0.3)
 
+local f
+print("== lid: docked to a TV (HDMI plugged in)")
+f = io.open("/tmp/hdmi-state", "w"); f:write("HDMI=1\n"); f:close()
+cmds = {}
+press("F11"); sleep(0.3)
+check(now():match("^Paused"), "paused")
+hw_event(EV_KEY, KEY_INSERT, 1); tick(130)
+check(ran("batocera%-brightness dispoff") and not ran("pm%-suspend") and not ran("mute"),
+    "lid closed while docked: only the built-in screen goes off, never suspends (like Knulli)")
+hw_event(EV_KEY, KEY_DELETE, 1); tick(1)
+check(ran("dispon"), "lid opened: screen back on")
+f = io.open("/tmp/hdmi-state", "w"); f:write("HDMI=0\n"); f:close()
+press("F11"); sleep(0.3)
+
 print("== lid: Knulli set to 'screen off' (mutes the system)")
 local saved_lid = slurp(Device.lid_save)
-local f = io.open(Device.lid_save, "w"); f:write("dispoff 1\n"); f:close()
+f = io.open(Device.lid_save, "w"); f:write("dispoff 1\n"); f:close()
 cmds = {}
 press("F11"); sleep(0.3)
 hw_event(EV_KEY, KEY_INSERT, 1); tick(1)
@@ -496,6 +512,24 @@ lf = io.open("/tmp/logind.conf", "w"); lf:write("HandleLidSwitch=ignore\n"); lf:
 check(Device:originalLidMode() == "none", "follows logind's HandleLidSwitch=ignore")
 lf = io.open("/tmp/logind.conf.d/50-power.conf", "w"); lf:write("HandleLidSwitch=poweroff\n"); lf:close()
 check(Device:originalLidMode() == "shutdown", "drop-in files override logind.conf")
+-- Docked / charging, as logind decides it.
+Device.hdmi_state_file = "/nonexistent"
+Device.drm_dir = "/tmp/fakedrm"
+Device.power_dir = "/tmp/fakepower"
+os.execute("rm -rf /tmp/fakedrm /tmp/fakepower; mkdir -p /tmp/fakedrm/card0-DSI-1 /tmp/fakedrm/card0-HDMI-A-1 /tmp/fakepower/ac /tmp/fakepower/battery")
+local function put(path, text) local w = io.open(path, "w"); w:write(text); w:close() end
+put("/tmp/fakedrm/card0-DSI-1/status", "connected\n")
+put("/tmp/fakedrm/card0-HDMI-A-1/status", "disconnected\n")
+put("/tmp/fakepower/ac/type", "Mains\n"); put("/tmp/fakepower/ac/online", "0\n")
+put("/tmp/fakepower/battery/type", "Battery\n")
+check(not Device:docked(), "built-in screen only: not docked")
+put("/tmp/fakedrm/card0-HDMI-A-1/status", "connected\n")
+check(Device:docked() and Device:originalLidMode() == "none", "HDMI connected: logind ignores the lid by default (HandleLidSwitchDocked)")
+put("/tmp/fakedrm/card0-HDMI-A-1/status", "disconnected\n")
+lf = io.open("/tmp/logind.conf.d/60-ac.conf", "w"); lf:write("HandleLidSwitchExternalPower=ignore\n"); lf:close()
+check(Device:originalLidMode() == "shutdown", "on battery: HandleLidSwitch")
+put("/tmp/fakepower/ac/online", "1\n")
+check(Device:originalLidMode() == "none", "plugged in to charge: HandleLidSwitchExternalPower")
 cmds = {}
 item("bitewing_stop").callback(); sleep(0.5)
 check(ran("kill 4242") and not Device.lid_taken, "stopping the music releases the lid lock")
