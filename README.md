@@ -272,13 +272,13 @@ other handhelds' screen sizes, using buttons only.
 
 ## Status
 
-Bitewing has been tested in the real KOReader desktop build (v2026.07.1) and
-in the test suite above, but **not yet on a physical RG34XXSP**. The lid and
-headphone handling follow Knulli's own scripts for the RG34XXSP (`lid-control`,
-`battery-saver.sh`, `batocera-audio`), but they have only been tested with
-simulated events. If you try
-it, please [open an issue](https://github.com/RishabhWDB/bitewing/issues) to
-say how it went.
+Bitewing runs on a **real RG34XXSP** with Knulli and PortMaster's KOReader
+(v2025.04): music plays, the lists work with the D-pad, and closing the lid
+keeps the music going with the screen off. The headphone pause has only been
+tested with simulated events so far. It's also tested in the real KOReader
+desktop builds (v2026.07.1 and v2025.08) and in the test suite above. If you
+try it, please [open an issue](https://github.com/RishabhWDB/bitewing/issues)
+to say how it went.
 
 Other systems have been tested the same way (simulated SD cards and
 simulated lid events), not on real devices yet.
