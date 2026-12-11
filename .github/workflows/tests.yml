@@ -1,0 +1,22 @@
+# Runs Bitewing's test suite (tests/run.sh) on every push to main and every
+# pull request. The tests run in Docker, against a real mpv and KOReader's
+# real menu code; see the "Development" section of the README.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the tests
+        run: ./tests/run.sh

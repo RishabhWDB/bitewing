@@ -1,5 +1,7 @@
 # Bitewing
 
+[![Tests](https://github.com/RishabhWDB/bitewing/actions/workflows/tests.yml/badge.svg)](https://github.com/RishabhWDB/bitewing/actions/workflows/tests.yml)
+
 **Listen to music while you read in KOReader on your handheld.**
 
 Bitewing is a [KOReader](https://github.com/koreader/koreader) plugin that adds
@@ -260,6 +262,8 @@ events, on Knulli and on a systemd system), the watchdog and crash cleanup,
 the audio-socket lookup (Knulli and ROCKNIX), and the installer and
 uninstaller against PortMaster's real `koreader.gptk` on simulated SD cards
 laid out like Knulli, ROCKNIX, ArkOS, muOS, TrimUI and spruce.
+The same tests run on GitHub for every push and pull request
+([Tests workflow](.github/workflows/tests.yml)).
 
 ```bash
 ./tools/screenshots/take.sh
