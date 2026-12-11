@@ -43,12 +43,15 @@ if [ -z "$MPV" ]; then
 fi
 
 rm -f "$SOCK"
+# Only options every mpv build has: Knulli's mpv has no Lua scripting, and
+# quits at once on options that need it (such as --ytdl). Errors (and only
+# errors) go to the log, so the reason shows up if mpv won't start.
 "$MPV" \
     --idle=yes \
     --no-video --vo=null --audio-display=no \
-    --force-window=no --no-terminal \
+    --force-window=no --msg-level=all=error --input-terminal=no \
     --input-default-bindings=no --input-vo-keyboard=no \
-    --ytdl=no --gapless-audio=weak \
+    --gapless-audio=weak \
     --ao=pipewire,pulse,alsa, --audio-client-name=Bitewing \
     --volume="$VOL" \
     --input-ipc-server="$SOCK" \
@@ -59,6 +62,12 @@ MPID=$!
 while kill -0 "$KPID" 2>/dev/null && kill -0 "$MPID" 2>/dev/null; do
     sleep 2
 done
+# mpv ended by itself: note how, if it failed.
+if ! kill -0 "$MPID" 2>/dev/null; then
+    wait "$MPID"
+    RC=$?
+    [ "$RC" -ne 0 ] && echo "mpv stopped (exit code $RC)" >> "$LOG"
+fi
 # Only touch our own mpv. (Don't remove the socket: a newer mpv may own it now.)
 if kill -0 "$MPID" 2>/dev/null; then
     kill "$MPID" 2>/dev/null

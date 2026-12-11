@@ -87,6 +87,50 @@ audio_dir() { # audio_dir <dir the system keeps its sockets in>
 check "Knulli (/var/run)" audio_dir /var/run
 check "ROCKNIX (/var/run/0-runtime-dir)" audio_dir /var/run/0-runtime-dir
 
+echo; echo "### mpv built without Lua scripting (Knulli's mpv 0.39)"
+# Options that only exist with Lua (--ytdl, --osc, ...) are unknown to such
+# an mpv: it quits at once, and with --no-terminal it doesn't say why. This
+# stand-in behaves the same way, and is the real mpv otherwise.
+mkdir -p /tmp/noluampv /tmp/badmpv
+cat > /tmp/noluampv/mpv <<'SH'
+#!/bin/sh
+quiet=; for a in "$@"; do [ "$a" = "--no-terminal" ] && quiet=1; done
+for a in "$@"; do
+    case "$a" in
+        --ytdl|--ytdl=*|--no-ytdl|--ytdl-format=*|--ytdl-raw-options=*|--osc|--osc=*|--no-osc|--load-*=*)
+            n=${a#--}; n=${n%%=*}
+            [ -n "$quiet" ] || printf 'Error parsing option %s (option not found)\nSetting commandline option %s failed.\n' "$n" "$a" >&2
+            exit 1 ;;
+    esac
+done
+exec /usr/bin/mpv "$@"
+SH
+cat > /tmp/badmpv/mpv <<'SH'
+#!/bin/sh
+for a in "$@"; do [ "$a" = "--no-terminal" ] && exit 1; done
+echo "Error: something this mpv didn't like" >&2
+exit 1
+SH
+chmod +x /tmp/noluampv/mpv /tmp/badmpv/mpv
+nolua_start() {
+    sleep 30 & local K=$!
+    rm -f /tmp/nolua.sock
+    PATH=/tmp/noluampv:$PATH sh /plugin/mpv-launch.sh $K /tmp/nolua.sock 50 /tmp/nolua.log &
+    local i; for i in $(seq 1 40); do [ -S /tmp/nolua.sock ] && break; sleep 0.1; done
+    local up=1; [ -S /tmp/nolua.sock ] && up=0
+    kill $K
+    [ $up = 0 ] || sed 's/^/     mpv: /' /tmp/nolua.log
+    return $up
+}
+check "starts, and listens for Bitewing" nolua_start
+bad_start() {
+    sleep 30 & local K=$!
+    PATH=/tmp/badmpv:$PATH sh /plugin/mpv-launch.sh $K /tmp/bad.sock 50 /tmp/bad.log
+    kill $K
+    grep -q "something this mpv didn't like" /tmp/bad.log && grep -q "exit code 1" /tmp/bad.log
+}
+check "when mpv won't start, its own error and exit code are in the log" bad_start
+
 echo; echo "### other systems: install, music folder, buttons, uninstall"
 # Simulated SD cards laid out like PortMaster on each system (ports folder
 # locations from PortMaster's control.txt files).
