@@ -3,6 +3,22 @@
 All notable changes to Bitewing. Each version is also on the
 [Releases page](https://github.com/RishabhWDB/bitewing/releases).
 
+## Unreleased
+
+### Fixed
+
+- **Play could start the first song instead of the one you left off on**
+  (or the one you picked). mpv answers Bitewing a moment before it has
+  finished starting up, and on a slow device with mpv's Lua scripts it
+  then went back to song 1. Bitewing now checks that mpv really plays the
+  chosen song, and tells it again if not. Knulli's mpv has no Lua scripts,
+  so the RG34XXSP was probably not affected.
+
+### Development
+
+- The tests run on GitHub for every push and pull request, and include an
+  mpv that is slow to start.
+
 ## v0.3.2 (2026-12-11)
 
 The first version tried on a real RG34XXSP (Knulli, with PortMaster's
