@@ -19,6 +19,14 @@ Found on a real RG34XXSP, in the lists (Albums, Browse folders, Up next):
 - **Wrong title after going back.** Coming back from a folder two levels
   down showed the top folder's name. Each list now keeps its own title.
 
+And the big one:
+
+- **No music on Knulli: "Could not start the music player".** Knulli's
+  mpv is built without Lua scripting, and quit at once on an option
+  (`--ytdl=no`) that only exists with Lua. Bitewing also told mpv to stay
+  quiet, so the message didn't say why. That option is gone, and if mpv
+  ever won't start, the message now ends with mpv's own error.
+
 ## v0.3.1 (2026-12-11)
 
 A round of bug fixes found by going through all of the code again. Each fix

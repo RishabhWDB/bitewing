@@ -226,7 +226,9 @@ removes the plugin and puts the original button mapping back.
 
 - **"Could not start the music player"**: Bitewing uses the system's
   built-in `mpv`. If the message says mpv is missing, update your system or
-  install mpv. mpv's log is at `/tmp/bitewing.log`.
+  install mpv. Otherwise the message ends with mpv's own error. It's also in
+  KOReader's log, `koreader/log.txt` in your ports folder, so you can read
+  it on a computer (please include it if you open an issue).
 - **Shoulder buttons still turn pages**: run **Install Bitewing** again. Check
   that `koreader/koreader.gptk` in your ports folder contains `l1 = f8`.
 - **No music found**: put albums in `music/Albums` (the installer says where),
