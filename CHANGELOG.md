@@ -3,6 +3,22 @@
 All notable changes to Bitewing. Each version is also on the
 [Releases page](https://github.com/RishabhWDB/bitewing/releases).
 
+## Unreleased
+
+### Fixed
+
+Found on a real RG34XXSP, in the lists (Albums, Browse folders, Up next):
+
+- **No highlight while moving with the D-pad.** KOReader marks the
+  selected row by turning the line under it from grey to black, and every
+  row had a grey line under it, so you couldn't see which one was
+  selected. The lists now have no line under each row, and the selected
+  row gets a thick black line. It shows as soon as a list opens.
+- **Back went to the top of the list.** Coming back from an album or
+  folder now selects the one you opened, on its page.
+- **Wrong title after going back.** Coming back from a folder two levels
+  down showed the top folder's name. Each list now keeps its own title.
+
 ## v0.3.1 (2026-12-11)
 
 A round of bug fixes found by going through all of the code again. Each fix
