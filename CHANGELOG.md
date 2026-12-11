@@ -3,23 +3,12 @@
 All notable changes to Bitewing. Each version is also on the
 [Releases page](https://github.com/RishabhWDB/bitewing/releases).
 
-## Unreleased
+## v0.3.2 (2026-12-11)
+
+The first version tried on a real RG34XXSP (Knulli, with PortMaster's
+KOReader v2025.04). These are the problems found there.
 
 ### Fixed
-
-Found on a real RG34XXSP, in the lists (Albums, Browse folders, Up next):
-
-- **No highlight while moving with the D-pad.** KOReader marks the
-  selected row by turning the line under it from grey to black, and every
-  row had a grey line under it, so you couldn't see which one was
-  selected. The lists now have no line under each row, and the selected
-  row gets a thick black line. It shows as soon as a list opens.
-- **Back went to the top of the list.** Coming back from an album or
-  folder now selects the one you opened, on its page.
-- **Wrong title after going back.** Coming back from a folder two levels
-  down showed the top folder's name. Each list now keeps its own title.
-
-And the big one:
 
 - **No music on Knulli: "Could not start the music player".** Knulli's
   mpv is built without Lua scripting, and quit at once on an option
@@ -32,6 +21,23 @@ And the big one:
   the gamepad itself. That also kept Bitewing from seeing the lid sensor
   and the headphone jack, so it left the lid to Knulli, which suspended.
   Bitewing now opens just those two devices itself.
+- **No highlight while moving with the D-pad** in Albums, Browse folders
+  and Up next. KOReader marks the selected row by turning the line under
+  it from grey to black, and every row had a grey line under it, so you
+  couldn't see which one was selected. The lists now have no line under
+  each row, and the selected row gets a thick black line. It shows as soon
+  as a list opens.
+- **Back went to the top of the list.** Coming back from an album or
+  folder now selects the one you opened, on its page.
+- **Wrong title after going back.** Coming back from a folder two levels
+  down showed the top folder's name. Each list now keeps its own title.
+
+### Development
+
+- The tests now include a stand-in for Knulli's mpv (no Lua), a stand-in
+  for PortMaster's `libcrusty.so`, and a stand-in for KOReader's list that
+  behaves like the real one. 180 plugin checks, plus the launcher and
+  installer tests.
 
 ## v0.3.1 (2026-12-11)
 
