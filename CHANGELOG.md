@@ -26,6 +26,12 @@ And the big one:
   (`--ytdl=no`) that only exists with Lua. Bitewing also told mpv to stay
   quiet, so the message didn't say why. That option is gone, and if mpv
   ever won't start, the message now ends with mpv's own error.
+- **Closing the lid stopped the music, and unplugging headphones didn't
+  pause.** PortMaster runs KOReader with a helper library (`libcrusty.so`)
+  that keeps it from opening input devices, so that KOReader doesn't read
+  the gamepad itself. That also kept Bitewing from seeing the lid sensor
+  and the headphone jack, so it left the lid to Knulli, which suspended.
+  Bitewing now opens just those two devices itself.
 
 ## v0.3.1 (2026-12-11)
 
