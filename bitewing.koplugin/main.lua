@@ -9,16 +9,19 @@ Your music is organised by folders: <music>/Albums/<album>/<songs>. Song and
 album names come from the file and folder names; tags are only a fallback.
 ]]
 
+local Blitbuffer = require("ffi/blitbuffer")
 local ButtonDialog = require("ui/widget/buttondialog")
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
 local Event = require("ui/event")
+local FocusManager = require("ui/widget/focusmanager")
 local InfoMessage = require("ui/widget/infomessage")
 local Key = require("device/key")
 local LuaSettings = require("luasettings")
 local Menu = require("ui/widget/menu")
 local Notification = require("ui/widget/notification")
 local PathChooser = require("ui/widget/pathchooser")
+local Size = require("ui/size")
 local SpinWidget = require("ui/widget/spinwidget")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -101,6 +104,7 @@ inject_tab(require("ui/elements/filemanager_menu_order"))
 ---------------------------------------------------------------------------
 local Buttons -- the shoulder-button handler, defined further down
 local is_shown -- defined with the buttons
+local open_list -- defined with the lists
 
 local Player = {
     settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/bitewing.lua"),
@@ -1308,11 +1312,9 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
         return list
     end
 
-    local function open_dir(path)
+    local function open_dir(path, n)
         return function()
-            menu.item_table.title = menu.title
-            table.insert(menu.item_table_stack, menu.item_table)
-            menu:switchItemTable(self:folderTitle(path), self:buildFolderItems(menu, path))
+            open_list(menu, n, self:folderTitle(path), self:buildFolderItems(menu, path))
         end
     end
     local function play_and_close(fn)
@@ -1345,7 +1347,7 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
         table.insert(items, {
             text = d .. "/",
             mandatory = tostring(#sub_dirs + #sub_tracks + #sub_playlists),
-            callback = open_dir(path),
+            callback = open_dir(path, #items + 1),
         })
     end
     for _i, pl in ipairs(playlists) do
@@ -1370,6 +1372,79 @@ function Bitewing:buildFolderItems(menu, dir, is_album)
     return items
 end
 
+---------------------------------------------------------------------------
+-- Lists (Albums, folders, Up next): KOReader's Menu, set up for the D-pad.
+---------------------------------------------------------------------------
+
+-- Puts the D-pad focus on item n of the list on screen, and draws it.
+-- KOReader only draws the focus by itself where there's no touch screen,
+-- and the KOReader that PortMaster runs counts as having one (the mouse),
+-- so the focus would stay hidden until a button is pressed.
+local function focus_item(menu, n)
+    local item = menu.item_table[n]
+    if not item or type(menu.layout) ~= "table" then return end
+    -- The layout also has the title bar's buttons in it: look the row up.
+    for y, row in ipairs(menu.layout) do
+        for x, w in ipairs(row) do
+            if w.entry == item then
+                menu:moveFocusTo(x, y, FocusManager.FORCED_FOCUS)
+                return
+            end
+        end
+    end
+end
+
+-- Shows `items` in the menu (with `title`, if given), on the page of item
+-- n, with the focus on it.
+local function show_items(menu, title, items, n)
+    n = n or 1
+    menu:switchItemTable(title, items, n)
+    -- KOReader's Menu keeps the title it was made with in menu.title.
+    if title then menu.bitewing_title = title end
+    focus_item(menu, n)
+end
+
+-- Opens an album or folder (item n of the list on screen) in the same menu.
+function open_list(menu, n, title, items)
+    local parent = menu.item_table
+    parent.bitewing_title = menu.bitewing_title
+    parent.bitewing_opened = n
+    table.insert(menu.item_table_stack, parent)
+    show_items(menu, title, items, 1)
+end
+
+-- A full-screen list, shown. Fill it with show_items().
+local function new_list(title)
+    local menu = Menu:new{
+        title = title,
+        item_table = {},
+        covers_fullscreen = true,
+        is_borderless = true,
+        is_popout = false,
+        single_line = true,
+        is_enable_shortcut = false, -- like KOReader's file browser
+        -- No line under every row, as in KOReader's table of contents. The
+        -- D-pad's focus is a line under its row, and among grey lines under
+        -- every row it can't be seen.
+        line_color = Blitbuffer.COLOR_WHITE,
+        -- And a thick one: the focus line is as thick as the row lines
+        -- (1 pixel by default) in the KOReader that PortMaster ships, too thin
+        -- to see on a handheld. The other rows' lines are white.
+        linesize = Size.line.focus_indicator,
+    }
+    menu.bitewing_title = title
+    -- Back from an album or folder: the list it was opened from, at the same
+    -- row (KOReader's Menu goes back to the top of the list).
+    function menu:onClose()
+        local parent = table.remove(self.item_table_stack)
+        if not parent then return self:onCloseAllMenus() end
+        show_items(self, parent.bitewing_title, parent, parent.bitewing_opened)
+        return true
+    end
+    UIManager:show(menu)
+    return menu
+end
+
 function Bitewing:showBrowser(dir)
     Library.clearCache()
     if not Library.isDir(dir) then
@@ -1378,18 +1453,8 @@ function Bitewing:showBrowser(dir)
         })
         return
     end
-    local menu
-    menu = Menu:new{
-        title = self:folderTitle(dir),
-        item_table = {},
-        covers_fullscreen = true,
-        is_borderless = true,
-        is_popout = false,
-        single_line = true,
-        is_enable_shortcut = false, -- like KOReader's file browser
-    }
-    menu:switchItemTable(nil, self:buildFolderItems(menu, dir))
-    UIManager:show(menu)
+    local menu = new_list(self:folderTitle(dir))
+    show_items(menu, nil, self:buildFolderItems(menu, dir))
 end
 
 ---------------------------------------------------------------------------
@@ -1411,35 +1476,21 @@ function Bitewing:showAlbums()
         -- The music folder is one album (its songs, no album folders).
         albums = { { path = root, name = Library.basename(root), count = #Library.albumTracks(root) } }
     end
-    local menu
+    local menu = new_list(T(_("Albums (%1)"), #albums))
     local items = {}
-    local function open_album(a)
-        return function()
-            menu.item_table.title = menu.title
-            table.insert(menu.item_table_stack, menu.item_table)
-            menu:switchItemTable(a.name, self:buildFolderItems(menu, a.path, true))
-        end
-    end
-    for _i, a in ipairs(albums) do
+    for i, a in ipairs(albums) do
         table.insert(items, {
             text = a.name,
             mandatory = T(a.count == 1 and _("%1 song") or _("%1 songs"), a.count),
-            callback = open_album(a),
+            callback = function()
+                open_list(menu, i, a.name, self:buildFolderItems(menu, a.path, true))
+            end,
         })
     end
     if #items == 0 then
         table.insert(items, { text = T(_("No albums in %1"), root), select_enabled = false })
     end
-    menu = Menu:new{
-        title = T(_("Albums (%1)"), #albums),
-        item_table = items,
-        covers_fullscreen = true,
-        is_borderless = true,
-        is_popout = false,
-        single_line = true,
-        is_enable_shortcut = false, -- like KOReader's file browser
-    }
-    UIManager:show(menu)
+    show_items(menu, nil, items)
 end
 
 ---------------------------------------------------------------------------
@@ -1452,7 +1503,7 @@ function Bitewing:showQueue()
         UIManager:show(InfoMessage:new{ text = _("Nothing queued yet. Pick an album, or use Play all songs."), timeout = 3 })
         return
     end
-    local menu
+    local menu = new_list(T(_("Up next (%1 songs)"), #list))
     local items = {}
     local current = 1
     for i, e in ipairs(list) do
@@ -1471,17 +1522,7 @@ function Bitewing:showQueue()
             end,
         })
     end
-    menu = Menu:new{
-        title = T(_("Up next (%1 songs)"), #list),
-        item_table = items,
-        covers_fullscreen = true,
-        is_borderless = true,
-        is_popout = false,
-        single_line = true,
-        is_enable_shortcut = false, -- like KOReader's file browser
-    }
-    UIManager:show(menu)
-    menu:switchItemTable(nil, items, current)
+    show_items(menu, nil, items, current)
 end
 
 Bitewing.Player = Player -- for the tests

@@ -149,12 +149,15 @@ plugin:showAlbums()
 local al = UIManager.last()
 for i, it in ipairs(al.item_table) do print("     " .. i .. " " .. it.text .. "  [" .. tostring(it.mandatory) .. "]") end
 check(al.title == "Albums (3)", "album list title: " .. tostring(al.title))
+check(al.line_color == "white" and al.linesize == 5, "lists have no line under every row, and a thick focus line, so the D-pad's focus stands out")
+check(al.focused_entry == al.item_table[1], "the focus shows on the first album as soon as the list opens")
 check(al.item_table[1].text == "Album A" and al.item_table[1].mandatory == "2 songs"
     and al.item_table[2].text == "Album B" and al.item_table[3].text == "Artist X / Album C"
     and al.item_table[3].mandatory == "1 song", "one entry per album folder, with song counts")
 al.item_table[1].callback()
 for i, it in ipairs(al.item_table) do print("     A" .. i .. " " .. it.text) end
-check(al.title == "Album A" and al.item_table[1].text == "Play album" and al.item_table[2].text == "Shuffle album"
+check(al.focused_entry == al.item_table[1], "an opened album shows the focus on its first row")
+check(al.shown_title == "Album A" and al.item_table[1].text == "Play album" and al.item_table[2].text == "Shuffle album"
     and al.item_table[3].text == "1. First Light" and al.item_table[4].text == "2. Second Wind", "album shows its songs in folder order")
 al.item_table[1].callback(); sleep(1)
 check(al.closed and now() == "Playing: First Light – Album A" and Mpv:command("get_property", "playlist-count") == 2,
@@ -212,12 +215,33 @@ check(one.title == "Albums (1)" and one.item_table[1].text == "Album A" and one.
 UIManager:close(one)
 Bitewing.Player:set("music_dir", "/music")
 
+-- Back from an album: the album list again, with that album focused.
+plugin:showAlbums()
+al = UIManager.last()
+al.item_table[3].callback()
+check(al.shown_title == "Artist X / Album C", "opens the third album: " .. tostring(al.shown_title))
+al:onClose()
+check(al.shown_title == "Albums (3)" and al.item_table[3].text == "Artist X / Album C" and al.focused_entry == al.item_table[3],
+    "Back from an album: the album list, with that album focused (not the first)")
+al:onClose()
+check(al.closed, "Back again closes the list")
+local MenuClass = require("ui/widget/menu")
+MenuClass.perpage = 2
+plugin:showAlbums()
+al = UIManager.last()
+al.item_table[3].callback()
+al:onClose()
+check(al.page == 2 and al.focused_entry == al.item_table[3], "... on the page that album is on (page " .. tostring(al.page) .. ")")
+MenuClass.perpage = 10
+UIManager:close(al)
+
 print("== browser")
 plugin:showBrowser("/music")
 local m = UIManager.last()
 for i, it in ipairs(m.item_table) do print("     " .. i .. " " .. it.text) end
 check(m.item_table[1].text == "Play all" and m.item_table[3].text == "Albums/" and m.item_table[3].mandatory == "3" and m.item_table[4].text == "Singles/", "lists folders like the file browser (with counts)")
 check(m.title == "Music", "browser title")
+check(m.focused_entry == m.item_table[1], "the focus shows on the first row as soon as the folder list opens")
 os.execute("mkdir -p /music/Empty/Sub")
 plugin:showBrowser("/music/Empty")
 local e = UIManager.last()
@@ -233,7 +257,15 @@ check(pl ~= nil, "lists playlists")
 m.item_table[3].callback()   -- open Albums
 m.item_table[4].callback()   -- open Album B
 for i, it in ipairs(m.item_table) do print("     B" .. i .. " " .. it.text) end
-check(m.title == "Music/Albums/Album B" and #m.item_table_stack == 2 and m.item_table[1].text == "Play album", "enters subfolders: " .. tostring(m.title))
+check(m.shown_title == "Music/Albums/Album B" and #m.item_table_stack == 2 and m.item_table[1].text == "Play album", "enters subfolders: " .. tostring(m.shown_title))
+m:onClose()
+check(m.shown_title == "Music/Albums" and m.focused_entry and m.focused_entry.text == "Album B/",
+    "Back: the folder above, with its own title, and the folder you were in focused: " .. tostring(m.shown_title))
+m:onClose()
+check(m.shown_title == "Music" and m.focused_entry and m.focused_entry.text == "Albums/",
+    "Back again: the top folder, with Albums/ focused: " .. tostring(m.shown_title))
+m.item_table[3].callback()   -- Albums
+m.item_table[4].callback()   -- Album B
 m.item_table[4].callback()   -- second track of Album B
 sleep(1)
 check(m.closed and now() == "Playing: untagged song 10 – Album B", "tapping a track plays it: " .. now())
@@ -248,6 +280,10 @@ for i, it in ipairs(q.item_table) do print("     " .. it.text) end
 check(q.item_table[2].text == "2. First Light" and q.item_table[1].text == "1. beta" and q.item_table[1].bold and q.item_table[1].mandatory == "now playing", "current song is bold + marked")
 q.item_table[2].callback(); sleep(0.7)
 check(q.closed and now():match("First Light"), "selecting from queue jumps: " .. now())
+plugin:showQueue()
+q = UIManager.last()
+check(q.focused_entry == q.item_table[2] and q.item_table[2].mandatory == "now playing", "Up next opens with the song playing focused")
+UIManager:close(q)
 
 print("== shuffle / repeat")
 item("bitewing_playall").callback(); sleep(0.5)

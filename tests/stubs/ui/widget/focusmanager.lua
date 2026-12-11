@@ -1,0 +1,1 @@
+return { NOT_UNFOCUS = 1, NOT_FOCUS = 2, FORCED_FOCUS = 4 }
