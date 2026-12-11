@@ -83,6 +83,22 @@ end
 check(#music == 14, "tab has 14 entries")
 local function item(id) for _, it in ipairs(music) do if it.id == id then return it end end error("no item " .. id) end
 local function now() return item("bitewing_now").text_func() end
+-- Resuming jumps to the saved spot once mpv has opened the song. If that
+-- takes more than half a second (a slow machine, such as a busy test
+-- runner), Bitewing retries every 0.2 s from KOReader's task scheduler,
+-- which these tests otherwise only run when told to. Run the retries the
+-- way KOReader would, until the jump is done (at most 5 s).
+local function wait_for_resume()
+    for _i = 1, 25 do
+        local pending = false
+        for _j, task in ipairs(UIManager.tasks) do
+            if task.t <= 0.2 then pending = true end
+        end
+        if not pending then return end
+        sleep(0.2)
+        UIManager.runTasks(0.2)
+    end
+end
 
 print("== settings: choose music folder")
 local settings_item = item("bitewing_settings")
@@ -346,7 +362,7 @@ Mpv:command("seek", 12, "absolute"); sleep(0.3)
 local song = Mpv:command("get_property", "path")
 item("bitewing_stop").callback()
 item("bitewing_shuffle").callback() -- on, while stopped
-item("bitewing_toggle").callback(); sleep(0.5)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(0.5)
 local tpos = Mpv:command("get_property", "time-pos")
 check(Mpv:command("get_property", "path") == song and Mpv:command("get_property", "playlist-pos") == 0
     and type(tpos) == "number" and tpos >= 11 and tpos < 16,
@@ -361,7 +377,7 @@ song = Mpv:command("get_property", "path")
 Mpv:command("seek", 12, "absolute"); sleep(0.3)
 item("bitewing_stop").callback()
 item("bitewing_shuffle").callback() -- off, while stopped
-item("bitewing_toggle").callback(); sleep(0.5)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(0.5)
 tpos = Mpv:command("get_property", "time-pos")
 check(table.concat(queue_files(), "|") == table.concat(natural, "|") and Mpv:command("get_property", "path") == song
     and type(tpos) == "number" and tpos >= 11 and tpos < 16,
@@ -377,7 +393,7 @@ item("bitewing_stop").callback(); sleep(0.5)
 check(not Mpv:isRunning(), "stop quits mpv")
 check(now() == "Nothing playing", "status after stop")
 check(item("bitewing_stop").enabled_func() == false, "stop greyed out when not playing")
-item("bitewing_toggle").callback(); sleep(1.5)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(1.5)
 local t = Mpv:command("get_property", "time-pos")
 check(now():match("Second Wind") and type(t) == "number" and t >= 11 and t < 16, "play resumes same track at ~12 s (" .. tostring(t) .. ")")
 UIManager.runTasks()
@@ -398,7 +414,7 @@ for _, p in ipairs(saved_queue) do table.insert(missing, p) end
 queue_settings:saveSetting("queue", missing)
 settings:saveSetting("last_index", settings:readSetting("last_index") + 1)
 settings:flush()
-item("bitewing_toggle").callback(); sleep(1.5)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(1.5)
 t = Mpv:command("get_property", "time-pos")
 check(now():match("Second Wind") and type(t) == "number" and t >= 11 and t < 16, "resume skips a deleted song and keeps the spot (" .. tostring(t) .. ")")
 UIManager.runTasks()
@@ -415,7 +431,7 @@ UIManager.runTasks(); UIManager.tasks = {}
 item("bitewing_stop").callback(); sleep(0.5)
 local idx_before = settings:readSetting("last_index")
 settings:saveSetting("last_time", 39.5); settings:flush()
-item("bitewing_toggle").callback(); sleep(1.5)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(1.5)
 t = Mpv:command("get_property", "time-pos")
 local pos_now = Mpv:command("get_property", "playlist-pos")
 check(pos_now == idx_before and type(t) == "number" and t < 3,
@@ -424,7 +440,7 @@ UIManager.runTasks(); UIManager.tasks = {}
 
 -- Play pressed straight after Stop starts a fresh player.
 item("bitewing_stop").callback()
-item("bitewing_toggle").callback(); sleep(1)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(1)
 check(now():match("^Playing"), "Play straight after Stop plays: " .. now())
 UIManager.runTasks(); UIManager.tasks = {}
 -- Autosave only writes what changed.
@@ -442,11 +458,31 @@ item("bitewing_stop").callback(); sleep(0.5)
 local old_queue = queue_settings:readSetting("queue")
 queue_settings:delSetting("queue")
 settings:saveSetting("last_queue", old_queue); settings:saveSetting("last_index", 2); settings:saveSetting("last_time", 12)
-item("bitewing_toggle").callback(); sleep(1)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(1)
 t = Mpv:command("get_property", "time-pos")
 check(now():match("Second Wind") and type(t) == "number" and t >= 11 and t < 16, "resumes from settings saved by Bitewing 0.3 (" .. tostring(t) .. ")")
 P0:saveState()
 check(settings:readSetting("last_queue") == nil and #queue_settings:readSetting("queue") == 6, "and moves the queue to its own file")
+UIManager.runTasks(); UIManager.tasks = {}
+-- An mpv that is slow to set itself up (a slow device loading mpv's Lua
+-- scripts) already answers Bitewing, then goes back to song 1 once it's
+-- ready. Resume must still play the saved song, at the saved spot.
+item("bitewing_stop").callback(); sleep(0.5)
+os.execute("mkdir -p /tmp/slowmpv")
+local slow = io.open("/tmp/slowmpv/slowstart.lua", "w")
+slow:write("local t0 = mp.get_time()\nwhile mp.get_time() - t0 < 1.5 do end\n"); slow:close()
+slow = io.open("/tmp/slowmpv/mpv", "w")
+slow:write('#!/bin/sh\nexec /usr/local/bin/mpv "$@" --script=/tmp/slowmpv/slowstart.lua\n'); slow:close()
+os.execute("chmod +x /tmp/slowmpv/mpv")
+pcall(ffi.cdef, "int setenv(const char *, const char *, int);")
+local normal_path = os.getenv("PATH")
+ffi.C.setenv("PATH", "/tmp/slowmpv:" .. normal_path, 1)
+settings:saveSetting("last_index", 2); settings:saveSetting("last_time", 12); settings:flush()
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(1)
+t = Mpv:command("get_property", "time-pos")
+check(now():match("Second Wind") and type(t) == "number" and t >= 11 and t < 16,
+    "an mpv slow to start (loading its scripts) still resumes the saved song and spot (" .. tostring(t) .. ")")
+ffi.C.setenv("PATH", normal_path, 1)
 UIManager.runTasks(); UIManager.tasks = {}
 
 print("== RG34XXSP shoulder buttons (gptokeyb sends F8..F11)")
@@ -620,7 +656,7 @@ check(lid_setting == "suspend" and not exists(Device.lid_save) and not exists(De
 io.open(EVDEV, "w"):close()
 
 print("== KOReader exit")
-item("bitewing_toggle").callback(); sleep(1)
+item("bitewing_toggle").callback(); wait_for_resume(); sleep(1)
 check(lid_setting == "none", "playing again takes the lid")
 plugin:onExit(); sleep(0.5)
 check(not Mpv:isRunning(), "mpv stops when KOReader exits")

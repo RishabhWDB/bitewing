@@ -189,9 +189,45 @@ function Player:applyRepeat()
     })
 end
 
+--- A random whole number from 1 to n. (LuaJIT's math.random gives the same
+--- numbers every time KOReader starts unless something seeds it.)
+local function random_index(n)
+    local f = io.open("/dev/urandom", "rb")
+    local b = f and f:read(4)
+    if f then f:close() end
+    if b and #b == 4 then
+        local v = ((b:byte(1) * 256 + b:byte(2)) * 256 + b:byte(3)) * 256 + b:byte(4)
+        return v % n + 1
+    end
+    return math.random(n)
+end
+
+--- Starts the song at queue position `pos` (0-based, `path`), and waits
+--- until mpv is really opening it (at most ~3 s). An mpv started a moment
+--- ago may still be setting itself up (loading its scripts), and once ready
+--- it goes back to song 1, so then it is told again.
+local function start_song(pos, path)
+    local told = 0
+    for _i = 1, 60 do
+        local p = Mpv:getProperties({ "playlist-pos", "path" })
+        if not p then return end -- mpv is gone
+        if p["playlist-pos"] == pos and p.path == path then return end
+        -- (Right after a switch mpv still names the old song for a moment:
+        -- only the position says whether it went elsewhere.)
+        if p["playlist-pos"] ~= pos then
+            if told >= 3 then return end -- the song won't open: leave it to mpv
+            told = told + 1
+            local ok = Mpv:command("playlist-play-index", pos)
+            if not ok then Mpv:command("set_property", "playlist-pos", pos) end
+        end
+        Mpv.sleep(50)
+    end
+end
+
 --- Replaces the queue with `paths` and starts playing at `index` (1-based).
 --- opts.shuffle: true/false to choose (and remember) shuffle, nil to follow
 --- the Shuffle setting. opts.keep_order: play `paths` exactly as given.
+--- opts.random_start: with shuffle, start on a random song (else `index`).
 function Player:playList(paths, index, opts)
     opts = opts or {}
     if not paths or #paths == 0 then
@@ -209,6 +245,9 @@ function Player:playList(paths, index, opts)
         -- "Play album" / "Shuffle album": the Shuffle setting follows, so the
         -- panel and the menu always show what is really happening.
         self:set("shuffle", shuffle)
+    end
+    if shuffle and opts.random_start and #paths > 1 then
+        index = random_index(#paths)
     end
     if not self:ensure() then return false end
     local f = io.open(QUEUE_FILE, "w")
@@ -231,19 +270,16 @@ function Player:playList(paths, index, opts)
         -- Let mpv shuffle, so turning Shuffle off later puts the songs back in
         -- order. The chosen song goes first.
         Mpv:command("playlist-shuffle")
-        if not opts.random_start then
-            local p = Mpv:getProperties({ "playlist" })
-            for i, e in ipairs(p and p.playlist or {}) do
-                if e.filename == paths[index] then
-                    if i > 1 then Mpv:command("playlist-move", i - 1, 0) end
-                    break
-                end
+        local p = Mpv:getProperties({ "playlist" })
+        for i, e in ipairs(p and p.playlist or {}) do
+            if e.filename == wanted then
+                if i > 1 then Mpv:command("playlist-move", i - 1, 0) end
+                break
             end
         end
         index = 1
     end
-    local ok = Mpv:command("playlist-play-index", index - 1)
-    if not ok then Mpv:command("set_property", "playlist-pos", index - 1) end
+    start_song(index - 1, wanted)
     if opts.start_time and opts.start_time > 1 then
         -- Resume: open the song paused, jump to the saved spot, then play.
         -- (Not mpv's "start" option: that applies to every song mpv opens
