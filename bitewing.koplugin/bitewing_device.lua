@@ -48,6 +48,24 @@ struct bitewing_input_event {
 
 local C = ffi.C
 
+-- Input devices are opened with the C library's own open(). PortMaster runs
+-- KOReader with libcrusty.so preloaded, whose open() refuses /dev/input/*
+-- (CRUSTY_BLOCK_INPUT=1) so that KOReader doesn't read the gamepad itself,
+-- and that kept Bitewing from seeing the lid and the headphone jack. Bitewing
+-- only listens to those two (it never grabs a device).
+local function libc_open()
+    local musl = ({ arm64 = "aarch64", x64 = "x86_64" })[jit.arch]
+    for _i, name in ipairs({ "libc.so.6", musl and ("libc.musl-" .. musl .. ".so.1") }) do
+        local ok, lib = pcall(ffi.load, name)
+        if ok then
+            local found, fn = pcall(function() return lib.open end)
+            if found and fn then return fn, lib end
+        end
+    end
+    return C.open
+end
+local sys_open, libc = libc_open()
+
 local O_RDONLY = 0
 local O_NONBLOCK = 2048     -- 04000
 local O_CLOEXEC = 524288    -- 02000000
@@ -127,7 +145,7 @@ function Device:open()
     for name in iter, state do
         if name:match("^event%d+$") then
             local path = self.input_dir .. "/" .. name
-            local fd = C.open(path, bit.bor(O_RDONLY, O_NONBLOCK, O_CLOEXEC))
+            local fd = sys_open(path, bit.bor(O_RDONLY, O_NONBLOCK, O_CLOEXEC))
             if fd >= 0 then
                 local want, lid = interesting(fd)
                 if want == nil then want, lid = self.accept_unknown, self.accept_unknown end
@@ -491,5 +509,7 @@ function Device:keepAwake(on, pid)
         end
     end
 end
+
+Device._libc = libc -- keeps the C library loaded, for sys_open
 
 return Device

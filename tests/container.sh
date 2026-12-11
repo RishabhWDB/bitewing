@@ -131,6 +131,40 @@ bad_start() {
 }
 check "when mpv won't start, its own error and exit code are in the log" bad_start
 
+echo; echo "### PortMaster's libcrusty.so: KOReader may not open input devices"
+# PortMaster runs KOReader with libcrusty.so preloaded and CRUSTY_BLOCK_INPUT=1:
+# its open() refuses /dev/input/*. This stand-in does the same for one folder.
+cat > /tmp/blockinput.c <<'C'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+int open(const char *path, int flags, ...) {
+    va_list ap; va_start(ap, flags); int mode = va_arg(ap, int); va_end(ap);
+    const char *dir = getenv("BLOCK_INPUT_DIR");
+    if (dir && path && strncmp(path, dir, strlen(dir)) == 0) { errno = ENOTTY; return -1; }
+    int (*real_open)(const char *, int, ...) = dlsym(RTLD_NEXT, "open");
+    return real_open(path, flags, mode);
+}
+C
+gcc -shared -fPIC -o /tmp/blockinput.so /tmp/blockinput.c
+mkdir -p /tmp/blockedinput && : > /tmp/blockedinput/event0
+cat > /tmp/blocked_open.lua <<'LUA'
+package.path = "/plugin/?.lua;/stubs/?.lua;/ko/frontend/?.lua;" .. package.path
+local ffi = require("ffi")
+local Device = require("bitewing_device")
+Device.input_dir, Device.accept_unknown = "/tmp/blockedinput", true
+local plain = ffi.C.open("/tmp/blockedinput/event0", 0)
+print(string.format("plain open: %d, Bitewing found: %d", plain, Device:open()))
+LUA
+blocked_open() {
+    LD_PRELOAD=/tmp/blockinput.so BLOCK_INPUT_DIR=/tmp/blockedinput luajit /tmp/blocked_open.lua | tee /tmp/blocked.out | sed 's/^/     /'
+    grep -qx "plain open: -1, Bitewing found: 1" /tmp/blocked.out
+}
+check "Bitewing still finds the lid and headphone devices" blocked_open
+
 echo; echo "### other systems: install, music folder, buttons, uninstall"
 # Simulated SD cards laid out like PortMaster on each system (ports folder
 # locations from PortMaster's control.txt files).
