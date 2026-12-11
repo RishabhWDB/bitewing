@@ -3,7 +3,7 @@
 All notable changes to Bitewing. Each version is also on the
 [Releases page](https://github.com/RishabhWDB/bitewing/releases).
 
-## Unreleased
+## v0.3.1 (2026-12-11)
 
 A round of bug fixes found by going through all of the code again. Each fix
 has its own commit and a test.
