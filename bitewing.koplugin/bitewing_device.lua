@@ -510,6 +510,19 @@ function Device:keepAwake(on, pid)
     end
 end
 
+-- Seconds on a clock that only goes forward (for telling a double press).
+pcall(ffi.cdef, "struct timespec { long tv_sec; long tv_nsec; };")
+pcall(ffi.cdef, "int clock_gettime(int, struct timespec *);")
+local CLOCK_MONOTONIC = 1
+function Device.now()
+    local ok, t = pcall(function()
+        local ts = ffi.new("struct timespec")
+        if C.clock_gettime(CLOCK_MONOTONIC, ts) ~= 0 then return nil end
+        return tonumber(ts.tv_sec) + tonumber(ts.tv_nsec) / 1e9
+    end)
+    return ok and t or os.time()
+end
+
 Device._libc = libc -- keeps the C library loaded, for sys_open
 
 return Device

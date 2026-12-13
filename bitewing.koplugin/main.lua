@@ -672,6 +672,7 @@ function Player:endWatch()
         Device:closeAll()
     end)
     Watch.screen_off, Watch.muted, Watch.lid_closed, Watch.acted, Watch.idle = false, false, false, false, 0
+    Watch.locked, Watch.l2_at = false, nil
 end
 
 --- PipeWire (and PulseAudio) keep a volume for each app's sound, apart from
@@ -754,6 +755,7 @@ end
 function Player:onLidClose()
     if not Device.lid_taken then return end -- the system handles the lid
     Watch.lid_closed, Watch.acted, Watch.idle = true, false, 0
+    Watch.locked, Watch.l2_at = false, nil
     if self:isPlaying() then
         self:stayAwake(true)
         Device:screenOff()
@@ -789,6 +791,7 @@ end
 
 function Player:onLidOpen()
     Watch.lid_closed, Watch.acted, Watch.idle = false, false, 0
+    Watch.locked, Watch.l2_at = false, nil
     -- Always ask for the screen back: harmless if it is already on, and it
     -- covers waking up from a suspend that turned it off.
     if Device.lid_taken or Watch.screen_off then Device:screenOn() end
@@ -960,6 +963,30 @@ function Buttons:run(action)
     end
 end
 
+-- With the lid closed, L2 is the lock: pressed twice quickly it locks the
+-- shoulder buttons (so a bag or pocket can't change the music), and twice
+-- again unlocks them. Pressed once it does nothing. Opening the lid unlocks.
+local DOUBLE_PRESS = 0.6 -- seconds between the two presses
+
+function Buttons:press(button)
+    local watch = Player.watch
+    if watch.lid_closed then
+        if button == "L2" then
+            local now = Device.now()
+            if watch.l2_at and now - watch.l2_at <= DOUBLE_PRESS then
+                watch.l2_at = nil
+                watch.locked = not watch.locked
+                logger.info("Bitewing: shoulder buttons", watch.locked and "locked" or "unlocked")
+            else
+                watch.l2_at = now
+            end
+            return
+        end
+        if watch.locked then return end
+    end
+    return self:run(Player:shoulderAction(button))
+end
+
 -- One small KOReader notification at a time: a new one replaces the last.
 function Buttons:toast(text, timeout)
     if is_shown(self.last_toast) then UIManager:close(self.last_toast) end
@@ -979,7 +1006,7 @@ if not UIManager._bitewing_keys then
             if button then
                 -- Music button: never reaches KOReader. Holding it doesn't repeat.
                 if h == "onKeyPress" then
-                    local ok, err = pcall(Buttons.run, Buttons, Player:shoulderAction(button))
+                    local ok, err = pcall(Buttons.press, Buttons, button)
                     if not ok then logger.warn("Bitewing: button action failed:", err) end
                 end
                 return true
@@ -1063,7 +1090,7 @@ function Bitewing:showHelp(first_time)
     end
     local lid = ""
     if Player:lidOn() and Device:lidSupported() then
-        lid = _("Close the lid while music plays: the screen turns off and the music keeps going. The shoulder buttons still work.") .. "\n\n"
+        lid = _("Close the lid while music plays: the screen turns off and the music keeps going. The shoulder buttons still work. With the lid closed, press L2 twice to lock them (twice again to unlock).") .. "\n\n"
     end
     UIManager:show(InfoMessage:new{
         text = (first_time and (_("Bitewing is ready.") .. "\n\n") or "")
