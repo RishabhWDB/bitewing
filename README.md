@@ -29,7 +29,9 @@ your book to change the song.
   "Play album" turns it off, so the panel always shows what's happening.
   Turning Shuffle off puts the songs back in album order.
 - **Close the lid and keep listening.** The screen turns off and the music
-  keeps playing. The shoulder buttons still work with the lid shut. Open the
+  keeps playing, and the device stays awake. The shoulder buttons still work
+  with the lid shut; press L2 twice to lock them (in a bag or pocket), twice
+  again to unlock. Open the
   lid and the screen comes back. With nothing playing, the lid suspends the
   device as usual. With a TV plugged in (HDMI), closing the lid only turns
   the built-in screen off.
@@ -128,8 +130,8 @@ checked with the real KOReader: see
 | **L1** | Previous song (or back to the start of the current song if it's been playing for more than 3 seconds) |
 | **R1** | Next song |
 | **R2** | Play / pause |
-| **L2** | Show / hide the music panel |
-| **Lid** | Closed while music plays: screen off, music keeps going. Opened: screen on |
+| **L2** | Show / hide the music panel. With the lid closed: press twice to lock or unlock L1, R1 and R2 (once does nothing) |
+| **Lid** | Closed while music plays: screen off, music keeps going. Opened: screen on (and the buttons unlocked) |
 | **Start** | KOReader's top menu (the Music tab is the music-note icon) |
 
 The shoulder buttons work anywhere in KOReader: in a book, in the file
@@ -244,6 +246,15 @@ removes the plugin and puts the original button mapping back.
 - **No sound in headphones**: try the volume buttons first. They control
   the system volume, which is separate from Bitewing's own volume. mpv's
   log is at `/tmp/bitewing.log`.
+- **Music is quieter than games**: Bitewing's own volume goes up to 150%
+  (above 100% it amplifies; very loud songs can distort near the top). It
+  also sets its sound's PipeWire volume to 100% each time it starts, and
+  notes what it found in `koreader/log.txt` in your ports folder (search
+  for "stream volume").
+- **"Press F2 to resume" after a while**: that's KOReader's own
+  autosuspend (after 15 minutes without a button press). Bitewing keeps it
+  waiting while music plays; with nothing playing it still happens. You can
+  change it in KOReader's settings (**Device → Autosuspend timeout**).
 - **Installer log**: `/userdata/system/logs/bitewing-install.log` on Knulli,
   otherwise `bitewing-install.log` next to the installer.
 

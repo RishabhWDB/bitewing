@@ -5,7 +5,28 @@ All notable changes to Bitewing. Each version is also on the
 
 ## Unreleased
 
+Asked for after trying v0.3.2 on the RG34XXSP:
+
+### Added
+
+- **Lock the shoulder buttons with the lid closed.** Press L2 twice to lock
+  L1, R1 and R2 (so a bag or pocket can't change the music), twice again to
+  unlock. Opening the lid unlocks them. With the lid closed, a single L2
+  press does nothing.
+- **Louder.** Bitewing's volume goes up to 150% (mpv amplifies above 100%).
+
 ### Fixed
+
+- **The device "fell asleep" with the lid closed after a while, showing
+  "Press F2 to resume".** KOReader's own autosuspend kicked in after 15
+  minutes without a button press (on PortMaster, its suspend only shows the
+  screensaver, with a reminder meant for keyboards). Bitewing now keeps it
+  waiting while music plays.
+- **Quieter than games at the same system volume.** PipeWire keeps a
+  separate volume for each app's sound and may give Bitewing's less than
+  100%. Bitewing now puts it back to 100% when it starts (not when sound
+  goes straight to ALSA, where that would be the system volume), and writes
+  what it found to KOReader's log.
 
 - **Play could start the first song instead of the one you left off on**
   (or the one you picked). mpv answers Bitewing a moment before it has
