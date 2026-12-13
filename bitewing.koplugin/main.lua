@@ -20,6 +20,7 @@ local Key = require("device/key")
 local LuaSettings = require("luasettings")
 local Menu = require("ui/widget/menu")
 local Notification = require("ui/widget/notification")
+local PluginShare = require("pluginshare")
 local PathChooser = require("ui/widget/pathchooser")
 local Size = require("ui/size")
 local SpinWidget = require("ui/widget/spinwidget")
@@ -618,6 +619,22 @@ Player.watch = Watch
 
 function Player:lidOn() return self:get("lid_keeps_playing", true) end
 
+--- While music plays, keeps both the system (Knulli's battery saver,
+--- systemd's idle) and KOReader's own autosuspend from putting the device to
+--- sleep. (KOReader suspends after 15 minutes without a button press, and
+--- on PortMaster that leaves its "Press F2 to resume" screensaver up.)
+function Player:stayAwake(on)
+    Device:keepAwake(on)
+    if on and not PluginShare.pause_auto_suspend then
+        PluginShare.pause_auto_suspend = true
+        Watch.holds_autosuspend = true
+    elseif not on and Watch.holds_autosuspend then
+        -- (Only if Bitewing paused it: another plugin may need it paused.)
+        PluginShare.pause_auto_suspend = false
+        Watch.holds_autosuspend = false
+    end
+end
+
 function Player:startWatch()
     if Watch.running then return end
     Watch.running = true
@@ -647,7 +664,7 @@ function Player:endWatch()
     if not Watch.running and not Device.lid_taken and not Device.awake then return end
     Watch.running = false
     pcall(function()
-        Device:keepAwake(false)
+        self:stayAwake(false)
         Device:releaseLid()
         if Watch.screen_off then Device:screenOn() end
         if Watch.muted then Device:muteSystem(false) end
@@ -688,7 +705,7 @@ function Player:watchTick()
     Watch.ticks = Watch.ticks + 1
     if Watch.ticks % 4 ~= 0 then return end -- the rest every 2 seconds
     local playing = self:isPlaying()
-    Device:keepAwake(playing)
+    self:stayAwake(playing)
     if playing and Watch.muted then
         -- Music was started again (shoulder button) after the lid muted the
         -- system: make it audible.
@@ -709,7 +726,7 @@ function Player:onLidClose()
     if not Device.lid_taken then return end -- the system handles the lid
     Watch.lid_closed, Watch.acted, Watch.idle = true, false, 0
     if self:isPlaying() then
-        Device:keepAwake(true)
+        self:stayAwake(true)
         Device:screenOff()
         Watch.screen_off = true
     else
@@ -724,7 +741,7 @@ function Player:lidFallback()
     local mode = Device:originalLidMode()
     if mode == "suspend" then
         self:saveState()
-        Device:keepAwake(false)
+        self:stayAwake(false)
         Device:suspend(Watch.screen_off)
         Watch.screen_off = false
     elseif mode == "dispoff" then
