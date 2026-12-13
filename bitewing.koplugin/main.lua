@@ -639,6 +639,7 @@ function Player:startWatch()
     if Watch.running then return end
     Watch.running = true
     Watch.ticks = 0
+    Watch.stream_checked = false
     Watch.generation = (Watch.generation or 0) + 1
     local generation = Watch.generation
     local ok, err = pcall(function()
@@ -671,6 +672,30 @@ function Player:endWatch()
         Device:closeAll()
     end)
     Watch.screen_off, Watch.muted, Watch.lid_closed, Watch.acted, Watch.idle = false, false, false, false, 0
+end
+
+--- PipeWire (and PulseAudio) keep a volume for each app's sound, apart from
+--- the system volume, and may give Bitewing's less than 100% (a default for
+--- new streams, or one remembered from before). Bitewing then sounds quieter
+--- than games at the same system volume. Puts it back to 100%, once each time
+--- mpv starts, and notes in KOReader's log what it found. (Not through ALSA:
+--- there mpv's "ao-volume" is the system volume, which is the user's.)
+function Player:checkStreamVolume()
+    local p = Mpv:getProperties({ "current-ao", "ao-volume" })
+    if not p then return end
+    local ao, vol = p["current-ao"], p["ao-volume"]
+    if ao == nil then return end -- no sound output yet: try again later
+    if (ao ~= "pipewire" and ao ~= "pulse") then
+        Watch.stream_checked = true
+        logger.warn("Bitewing: music plays through", ao)
+        return
+    end
+    if type(vol) ~= "number" then return end
+    Watch.stream_checked = true
+    logger.warn("Bitewing: music plays through", ao, "at a stream volume of", vol, "%")
+    if vol < 99.5 then
+        Mpv:command("set_property", "ao-volume", 100)
+    end
 end
 
 --- Cheaper than status(): the watch asks every 2 seconds.
@@ -706,6 +731,10 @@ function Player:watchTick()
     if Watch.ticks % 4 ~= 0 then return end -- the rest every 2 seconds
     local playing = self:isPlaying()
     self:stayAwake(playing)
+    if playing and not Watch.stream_checked then
+        local sv_ok, sv_err = pcall(self.checkStreamVolume, self)
+        if not sv_ok then logger.warn("Bitewing: stream volume check failed:", sv_err) end
+    end
     if playing and Watch.muted then
         -- Music was started again (shoulder button) after the lid muted the
         -- system: make it audible.

@@ -555,6 +555,26 @@ check(Mpv:command("get_property", "volume") == 150 and Pv:volume() == 150, "volu
 press("F8")
 check(Mpv:command("get_property", "volume") == 150 and Pv:volume() == 150, "and stops at 150%")
 Pv:setVolume(v0)
+-- The system's own volume for Bitewing's stream (PipeWire keeps one per app).
+local real_get, real_cmd = Mpv.getProperties, Mpv.command
+local sent
+local function stream_at(ao, vol)
+    sent = nil
+    Mpv.getProperties = function() return { ["current-ao"] = ao, ["ao-volume"] = vol } end
+    Mpv.command = function(_, ...) sent = { ... }; return true end
+    Pv.watch.stream_checked = false
+    Pv:checkStreamVolume()
+    Mpv.getProperties, Mpv.command = real_get, real_cmd
+end
+stream_at("pipewire", 40)
+check(sent and sent[1] == "set_property" and sent[2] == "ao-volume" and sent[3] == 100 and Pv.watch.stream_checked,
+    "PipeWire gave Bitewing's sound 40%: set back to 100%")
+stream_at("pulse", 100)
+check(sent == nil and Pv.watch.stream_checked, "already at 100%: left alone")
+stream_at("alsa", 40)
+check(sent == nil, "through ALSA (where it's the system volume): left alone")
+stream_at(nil, nil)
+check(sent == nil and not Pv.watch.stream_checked, "no sound output yet: checks again later")
 check(item("bitewing_prev").text_func() == "Previous song", "menu label drops the hint when no button does it")
 sb[5].callback(nil)
 check(sb[1].text_func() == "L1: Previous song", "reset to defaults")
