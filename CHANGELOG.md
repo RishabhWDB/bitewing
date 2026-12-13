@@ -11,8 +11,9 @@ Asked for after trying v0.3.2 on the RG34XXSP:
 
 - **Lock the shoulder buttons with the lid closed.** Press L2 twice to lock
   L1, R1 and R2 (so a bag or pocket can't change the music), twice again to
-  unlock. Opening the lid unlocks them. With the lid closed, a single L2
-  press does nothing.
+  unlock. A short beep says which (two falling tones: locked; two rising:
+  unlocked), since the screen is off. Opening the lid unlocks them. With the
+  lid closed, a single L2 press does nothing.
 - **Louder.** Bitewing's volume goes up to 150% (mpv amplifies above 100%).
 
 ### Fixed

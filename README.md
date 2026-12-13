@@ -31,7 +31,8 @@ your book to change the song.
 - **Close the lid and keep listening.** The screen turns off and the music
   keeps playing, and the device stays awake. The shoulder buttons still work
   with the lid shut; press L2 twice to lock them (in a bag or pocket), twice
-  again to unlock. Open the
+  again to unlock. A beep says which: falling tones locked, rising tones
+  unlocked. Open the
   lid and the screen comes back. With nothing playing, the lid suspends the
   device as usual. With a TV plugged in (HDMI), closing the lid only turns
   the built-in screen off.
