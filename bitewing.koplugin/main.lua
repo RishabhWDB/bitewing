@@ -462,8 +462,12 @@ function Player:prev()
     end
 end
 
+-- Above 100% mpv amplifies the music (a small speaker needs it). Very loud
+-- songs can distort near the top.
+local MAX_VOLUME = 150
+
 function Player:setVolume(v)
-    v = math.max(0, math.min(100, math.floor(v + 0.5)))
+    v = math.max(0, math.min(MAX_VOLUME, math.floor(v + 0.5)))
     self:set("volume", v)
     if self:isRunning() then Mpv:command("set_property", "volume", v) end
 end
@@ -1067,7 +1071,7 @@ function Bitewing:addToMainMenu(menu_items)
                 title_text = _("Music volume"),
                 value = Player:volume(),
                 value_min = 0,
-                value_max = 100,
+                value_max = MAX_VOLUME,
                 value_step = 5,
                 value_hold_step = 20,
                 unit = "%",

@@ -53,7 +53,7 @@ rm -f "$SOCK"
     --input-default-bindings=no --input-vo-keyboard=no \
     --gapless-audio=weak \
     --ao=pipewire,pulse,alsa, --audio-client-name=Bitewing \
-    --volume="$VOL" \
+    --volume="$VOL" --volume-max=150 \
     --input-ipc-server="$SOCK" \
     > "$LOG" 2>&1 < /dev/null &
 MPID=$!
