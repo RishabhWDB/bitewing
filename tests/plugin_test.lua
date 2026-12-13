@@ -600,17 +600,30 @@ check(now():match("Second Wind"), "shoulder buttons work with the lid closed: " 
 -- L2 with the lid closed: once does nothing, twice quickly locks the other
 -- shoulder buttons, twice again unlocks them.
 local windows = #UIManager._window_stack
+local beeps = {}
+local real_playSound = P.playSound
+P.playSound = function(self, name) table.insert(beeps, name); return real_playSound(self, name) end
 press("F10"); sleep(0.8)
 check(#UIManager._window_stack == windows and not P.watch.locked, "lid closed: L2 once does nothing (no panel)")
 press("F10"); sleep(0.8)
 check(not P.watch.locked, "two slow L2 presses don't lock")
 press("F10"); press("F10")
 check(P.watch.locked, "L2 twice quickly locks the shoulder buttons")
+check(table.concat(beeps, ",") == "lock", "and beeps to say so (screen is off): " .. table.concat(beeps, ","))
 local song = now()
 press("F9"); press("F8"); press("F11"); sleep(0.5)
 check(now() == song, "locked: L1, R1 and R2 do nothing: " .. now())
 press("F10"); press("F10")
 check(not P.watch.locked, "L2 twice again unlocks them")
+check(table.concat(beeps, ",") == "lock,unlock", "with a different beep: " .. table.concat(beeps, ","))
+local wav = slurp("/tmp/bitewing-lock.wav") or ""
+check(wav:sub(1, 4) == "RIFF" and wav:sub(9, 12) == "WAVE" and #wav > 8000, "the beep is a WAV file (" .. #wav .. " bytes)")
+local probe = io.popen("ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/bitewing-unlock.wav"):read("*a")
+check(tonumber(probe) and tonumber(probe) > 0.2 and tonumber(probe) < 0.3, "about a quarter of a second long (" .. tostring(probe):gsub("%s", "") .. " s)")
+local rc = os.execute("sh /plugin/mpv-launch.sh --sound /tmp/bitewing-lock.wav 70 >/dev/null 2>&1")
+check(rc == 0 or rc == true, -- (LuaJIT gives 0 or true, depending on how it was built)
+    "the launcher plays it through mpv and exits")
+P.playSound = real_playSound
 press("F9"); sleep(0.7)
 check(now() ~= song and now():match("^Playing"), "unlocked: R1 skips again: " .. now())
 press("F10"); press("F10")

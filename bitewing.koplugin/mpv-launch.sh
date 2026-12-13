@@ -3,11 +3,19 @@
 # Called by the Bitewing KOReader plugin:
 #   sh mpv-launch.sh <koreader_pid> <socket_path> <volume> <log_path>
 # mpv is stopped as soon as KOReader exits (or crashes).
+# Or, to play a short sound once next to the music (the lock beep):
+#   sh mpv-launch.sh --sound <file> <volume>
 
-KPID="$1"
-SOCK="$2"
-VOL="${3:-70}"
-LOG="${4:-/dev/null}"
+if [ "$1" = "--sound" ]; then
+    SOUND="$2"
+    VOL="${3:-70}"
+    LOG=/dev/null
+else
+    KPID="$1"
+    SOCK="$2"
+    VOL="${3:-70}"
+    LOG="${4:-/dev/null}"
+fi
 
 # PortMaster points these at its own libraries, which can break system mpv.
 unset LD_LIBRARY_PATH LD_PRELOAD
@@ -40,6 +48,16 @@ done
 if [ -z "$MPV" ]; then
     echo "MPV_NOT_FOUND" > "$LOG"
     exit 1
+fi
+
+if [ -n "$SOUND" ]; then
+    exec "$MPV" \
+        --idle=no --no-video --vo=null --audio-display=no \
+        --force-window=no --msg-level=all=error --input-terminal=no \
+        --input-default-bindings=no --input-vo-keyboard=no \
+        --ao=pipewire,pulse,alsa, --audio-client-name=Bitewing \
+        --volume="$VOL" \
+        "$SOUND" < /dev/null
 fi
 
 rm -f "$SOCK"

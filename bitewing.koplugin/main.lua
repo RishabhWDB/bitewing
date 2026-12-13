@@ -963,6 +963,60 @@ function Buttons:run(action)
     end
 end
 
+-- Short beeps, made as tiny WAV files the first time they're needed: two
+-- falling tones for "locked", two rising ones for "unlocked".
+local SOUNDS = {
+    lock = { 880, 587 },
+    unlock = { 587, 880 },
+}
+local RATE, TONE, GAP, FADE = 22050, 0.09, 0.05, 0.008 -- Hz, seconds
+
+local function le(n, bytes) -- little-endian unsigned integer
+    local t = {}
+    for i = 1, bytes do t[i] = string.char(n % 256); n = math.floor(n / 256) end
+    return table.concat(t)
+end
+
+function Player:soundFile(name)
+    local path = "/tmp/bitewing-" .. name .. ".wav"
+    if lfs.attributes(path, "mode") == "file" then return path end
+    local samples = {}
+    local function add(v) -- v in -1..1, 16-bit signed
+        local s = math.floor(v * 32767 + 0.5)
+        if s < 0 then s = s + 65536 end
+        samples[#samples + 1] = le(s, 2)
+    end
+    for i, freq in ipairs(SOUNDS[name]) do
+        local n = math.floor(TONE * RATE)
+        for k = 0, n - 1 do
+            local t = k / RATE
+            local env = math.min(1, t / FADE, (TONE - t) / FADE) -- no clicks
+            add(0.5 * env * math.sin(2 * math.pi * freq * t))
+        end
+        if i < #SOUNDS[name] then
+            for _k = 1, math.floor(GAP * RATE) do add(0) end
+        end
+    end
+    local data = table.concat(samples)
+    local f = io.open(path, "wb")
+    if not f then return nil end
+    f:write("RIFF", le(36 + #data, 4), "WAVE",
+        "fmt ", le(16, 4), le(1, 2), le(1, 2), le(RATE, 4), le(RATE * 2, 4), le(2, 2), le(16, 2),
+        "data", le(#data, 4), data)
+    f:close()
+    return path
+end
+
+--- Plays a short sound once, next to the music (PipeWire mixes the two).
+--- Follows the music volume, but always audible and never amplified.
+function Player:playSound(name)
+    local path = self:soundFile(name)
+    if not path then return end
+    local vol = math.max(40, math.min(100, self:volume()))
+    os.execute(string.format("sh '%s' --sound '%s' %d >/dev/null 2>&1 &",
+        PLUGIN_DIR .. "/mpv-launch.sh", path, vol))
+end
+
 -- With the lid closed, L2 is the lock: pressed twice quickly it locks the
 -- shoulder buttons (so a bag or pocket can't change the music), and twice
 -- again unlocks them. Pressed once it does nothing. Opening the lid unlocks.
@@ -977,6 +1031,8 @@ function Buttons:press(button)
                 watch.l2_at = nil
                 watch.locked = not watch.locked
                 logger.info("Bitewing: shoulder buttons", watch.locked and "locked" or "unlocked")
+                -- The screen is off: say it with a beep.
+                Player:playSound(watch.locked and "lock" or "unlock")
             else
                 watch.l2_at = now
             end
