@@ -7,6 +7,14 @@ All notable changes to Bitewing. Each version is also on the
 
 ### Fixed
 
+- **KOReader's buttons.** On PortMaster, B and Y selected, Select went
+  back (and could quit), A did nothing, and the D-pad's left/right only
+  turned pages, so moving sideways in the library needed the joystick. The
+  installer now sets them up as: D-pad moves in every direction everywhere
+  (and still turns pages in books), B selects, A goes back, Y and Select do
+  nothing. Start is unchanged. Run **Install Bitewing** again to get this.
+  Bitewing's "D-pad left/right also moves between buttons" setting is gone:
+  the D-pad does that by itself now.
 - **Music panel highlight.** With the D-pad in the music panel (L2),
   Previous stayed highlighted wherever you went, and the button you moved
   to lost its highlight after a second. KOReader's button grid highlights

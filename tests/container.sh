@@ -229,8 +229,12 @@ check "tab icon installed" test -f $KO/resources/icons/mdlight/appbar.music.svg
 check "/userdata/music/Albums created" test -d /userdata/music/Albums
 check "shoulder buttons remapped (L1=F8 R1=F9 L2=F10 R2=F11)" \
     bash -c "grep -qx 'l1 = f8' $G && grep -qx 'r1 = f9' $G && grep -qx 'l2 = f10' $G && grep -qx 'r2 = f11' $G"
-check "d-pad and other buttons untouched" \
-    bash -c "grep -qx 'left = f6' $G && grep -qx 'right = f7' $G && grep -qx 'select = esc' $G && grep -qx 'start = f1' $G"
+check "d-pad left/right send Left/Right (moves like the joystick)" \
+    bash -c "grep -qx 'left = left' $G && grep -qx 'right = right' $G"
+check "B (bottom) selects, A (right) goes back" bash -c "grep -qx 'a = enter' $G && grep -qx 'b = esc' $G"
+check "Y (left) and Select do nothing" bash -c "! grep -qE '^[[:space:]]*(x|select)[[:space:]]*=' $G"
+check "start, d-pad up/down and the joystick unchanged" \
+    bash -c "grep -qx 'start = f1' $G && grep -qx 'up = up' $G && grep -qx 'down = down' $G && grep -qx 'left_analog_left = left' $G && grep -qx 'left_analog_right = right' $G"
 check "original kept as koreader.gptk.before-bitewing" cmp -s $G.before-bitewing /pm/koreader.gptk
 check "installer removed itself from Ports" \
     bash -c "test ! -e '$PORTS/Install Bitewing.sh' && test ! -e $PORTS/bitewing.koplugin"
@@ -239,7 +243,8 @@ echo; echo "### installer, run again (e.g. after a KOReader update)"
 cp -r /src/bitewing.koplugin "/src/Install Bitewing.sh" $PORTS/
 bash "$PORTS/Install Bitewing.sh" > /tmp/second.log
 check "backup is still the original" cmp -s $G.before-bitewing /pm/koreader.gptk
-check "no duplicate button lines" test "$(grep -c '^l1' $G)" = 1
+check "no duplicate button lines" bash -c "test \"\$(grep -c '^l1' $G)\" = 1 && test \"\$(grep -c '^b = ' $G)\" = 1 && test \"\$(grep -c '^left = ' $G)\" = 1"
+check "Y and Select still do nothing" bash -c "! grep -qE '^[[:space:]]*(x|select)[[:space:]]*=' $G"
 check "installed once" test "$(grep -c 'Installed into' /tmp/second.log)" = 1
 
 echo; echo "### uninstaller"

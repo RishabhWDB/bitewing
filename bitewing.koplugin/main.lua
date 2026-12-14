@@ -16,7 +16,6 @@ local Dispatcher = require("dispatcher")
 local Event = require("ui/event")
 local FocusManager = require("ui/widget/focusmanager")
 local InfoMessage = require("ui/widget/infomessage")
-local Key = require("device/key")
 local LuaSettings = require("luasettings")
 local Menu = require("ui/widget/menu")
 local Notification = require("ui/widget/notification")
@@ -840,10 +839,8 @@ local REPEAT_NEXT = { off = "all", all = "one", one = "off" }
 -- PortMaster's gptokeyb turns the gamepad into keyboard keys. Our installer
 -- makes L1 / R1 / L2 / R2 send F8 / F9 / F10 / F11 (they used to send
 -- Left / Right). Here those four keys become music buttons everywhere in
--- KOReader. To keep sideways navigation, the d-pad's left/right (F6/F7,
--- KOReader's "page" keys) moves focus sideways whenever the focused row has
--- something to the left or right (dialog buttons, the top-menu tabs, the
--- keyboard); otherwise it keeps turning pages, as before.
+-- KOReader. (The installer also makes the d-pad send plain Left/Right, B
+-- select and A go back: KOReader handles those itself.)
 ---------------------------------------------------------------------------
 local SHOULDER_KEYS = { F8 = "L1", F9 = "R1", F10 = "L2", F11 = "R2" }
 local SHOULDER_ORDER = { "L1", "R1", "L2", "R2" }
@@ -894,40 +891,11 @@ local function window_stack()
     return UIManager._window_stack or {}
 end
 
-local function top_widget()
-    local stack = window_stack()
-    for i = #stack, 1, -1 do
-        local w = stack[i].widget
-        if not w.toast then return w end
-    end
-end
-
 function is_shown(widget)
     if not widget then return false end
     for _i, entry in ipairs(window_stack()) do
         if entry.widget == widget then return true end
     end
-    return false
-end
-
--- Finds the focus-managed widget inside a shown window (dialogs are often
--- wrapped in a container or two), and tells whether its focused row has
--- more than one thing in it.
-local function wants_sideways(w, depth)
-    depth = depth or 0
-    if type(w) ~= "table" or depth > 3 then return false end
-    if type(w.layout) == "table" and type(w.selected) == "table" then
-        local row = w.layout[w.selected.y]
-        return type(row) == "table" and #row > 1
-    end
-    return wants_sideways(w[1], depth + 1)
-end
-
-local function is_reader_or_browser(w)
-    local ok_r, ReaderUI = pcall(require, "apps/reader/readerui")
-    if ok_r and ReaderUI.instance and w == ReaderUI.instance then return true end
-    local ok_f, FileManager = pcall(require, "apps/filemanager/filemanager")
-    if ok_f and FileManager.instance and w == FileManager.instance then return true end
     return false
 end
 
@@ -1066,13 +1034,6 @@ if not UIManager._bitewing_keys then
                     if not ok then logger.warn("Bitewing: button action failed:", err) end
                 end
                 return true
-            end
-            if (name == "LPgBack" or name == "LPgFwd") and Player:get("dpad_sideways", true) then
-                local w = top_widget()
-                if w and not is_reader_or_browser(w) and wants_sideways(w) then
-                    event = Event:new(h == "onKeyPress" and "KeyPress" or "KeyRepeat",
-                        Key:new(name == "LPgBack" and "Left" or "Right", key.modifiers or {}))
-                end
             end
         end
         return orig_sendEvent(self, event)
@@ -1329,12 +1290,6 @@ function Bitewing:addToMainMenu(menu_items)
                 text = _("Show song name when a button is pressed"),
                 checked_func = function() return Player:get("popups", true) end,
                 callback = function() Player:set("popups", not Player:get("popups", true)) end,
-            },
-            {
-                text = _("D-pad left/right also moves between buttons"),
-                help_text = _("With this on, the d-pad's left and right move between buttons in dialogs, menu tabs and the keyboard (the shoulder buttons used to do this). In books and lists they still turn pages."),
-                checked_func = function() return Player:get("dpad_sideways", true) end,
-                callback = function() Player:set("dpad_sideways", not Player:get("dpad_sideways", true)) end,
                 separator = true,
             },
             {

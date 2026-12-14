@@ -39,18 +39,30 @@ if [ ! -f "$SRC/main.lua" ]; then
 fi
 
 # PortMaster's KOReader uses gptokeyb to turn buttons into keys (koreader.gptk).
-# Stock: L1/L2 send "left" and R1/R2 send "right" (the same page turns as the
-# d-pad). Give each shoulder button its own key so the plugin can use them for
-# music: L1=F8, R1=F9, L2=F10, R2=F11. The original is kept as *.before-bitewing.
+# gptokeyb names the face buttons by position: a = bottom, b = right,
+# x = left, y = top (B, A, Y and X on Nintendo-style handhelds such as
+# Anbernic's). Stock: a and x select, select is Back, the d-pad's left/right
+# send page keys (F6/F7: they don't move sideways in the library), and L1/L2
+# and R1/R2 send left/right. Bitewing makes it:
+#   L1=F8, R1=F9, L2=F10, R2=F11   the shoulder buttons, for music
+#   d-pad left/right = left/right  moves everywhere, like the joystick (and
+#                                  still turns pages in books)
+#   a (bottom, B) = enter          select
+#   b (right, A)  = esc            back
+#   x (left, Y), select            nothing
+# Start (KOReader's menu) and the menu/hotkey button stay as they are.
+# The original is kept as *.before-bitewing.
 patch_gptk() {
     local g="$1"
     [ -f "$g" ] || return 1
     [ -f "$g.before-bitewing" ] || cp "$g" "$g.before-bitewing"
     [ -n "$(tail -c1 "$g")" ] && echo >> "$g"
-    for pair in l1:f8 r1:f9 l2:f10 r2:f11; do
+    for pair in l1:f8 r1:f9 l2:f10 r2:f11 left:left right:right a:enter b:esc x: select:; do
         b="${pair%%:*}"
         k="${pair##*:}"
-        if grep -qE "^[[:space:]]*$b[[:space:]]*=" "$g"; then
+        if [ -z "$k" ]; then
+            sed -i -E "/^[[:space:]]*$b[[:space:]]*=/d" "$g"
+        elif grep -qE "^[[:space:]]*$b[[:space:]]*=" "$g"; then
             sed -i -E "s/^[[:space:]]*$b[[:space:]]*=.*/$b = $k/" "$g"
         else
             echo "$b = $k" >> "$g"
@@ -96,11 +108,11 @@ for root in $SEARCH_ROOTS; do
             GPTK_DONE=0
             for g in "$(dirname "$KO_DIR")/koreader.gptk" "$KO_DIR/koreader.gptk"; do
                 if patch_gptk "$g"; then
-                    say "Shoulder buttons set up: $g"
+                    say "Buttons set up: $g"
                     GPTK_DONE=1
                 fi
             done
-            [ "$GPTK_DONE" -eq 1 ] || say "Note: no koreader.gptk found next to $KO_DIR (shoulder buttons unchanged)."
+            [ "$GPTK_DONE" -eq 1 ] || say "Note: no koreader.gptk found next to $KO_DIR (buttons unchanged)."
         else
             say "ERROR: could not copy into $KO_DIR"
         fi
@@ -147,6 +159,7 @@ else
 fi
 
 say "Done! Open KOReader: L1/R1 = previous/next song, R2 = play/pause, L2 = music panel."
+say "B selects, A goes back, and the d-pad moves in every direction."
 say "More options: the music-note tab in the top menu (Start button)."
 
 # Clean up so the installer no longer shows in Ports.

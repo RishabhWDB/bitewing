@@ -45,8 +45,9 @@ your book to change the song.
 - **Up next**: see the queue and jump to any song.
 - **Picks up where you left off**: same song, same spot, the next time you
   press play. Changed Shuffle in the meantime? Resume follows it.
-- **Nothing in KOReader is lost.** The D-pad still turns pages and now also
-  moves left/right between buttons, which the shoulder buttons used to do.
+- **Tidier buttons in KOReader.** The D-pad moves in every direction
+  everywhere (the library, menus, dialogs) and still turns pages in books.
+  B selects and A goes back.
 - **One-step install** from the Ports menu, and a one-step uninstaller that
   restores everything.
 - Plays MP3, FLAC, OGG, Opus, M4A/AAC, WAV and more, using the `mpv` player
@@ -140,14 +141,19 @@ browser, and over menus. A small popup shows the song name each time. To
 change what a button does, go to **Music tab → Music settings → Shoulder
 buttons**.
 
-All other buttons do what they did before:
+The installer also tidies up KOReader's other buttons:
 
 | Button | In KOReader |
 | --- | --- |
-| **D-pad up / down** | Move up and down |
-| **D-pad left / right** | Turn pages in books and lists. Moves left/right where a row has more than one choice (dialog buttons, the top-menu tabs, the keyboard) |
-| **A** | Select |
-| **Select** | Back |
+| **D-pad** | Move in every direction: the library, menus, dialogs, the keyboard. In a book, left/right turn pages |
+| **B** | Select |
+| **A** | Back |
+| **Y**, **X**, **Select** | Nothing (Y used to select and Select used to go back) |
+| **Start** | KOReader's top menu (unchanged) |
+
+(Before, B and Y selected, Select went back, A did nothing, and the D-pad's
+left/right only turned pages, so moving sideways in the library needed the
+joystick.)
 
 ## Screenshots
 
@@ -176,11 +182,12 @@ names.
   or crashes.
 - **Buttons**: PortMaster runs KOReader with `gptokeyb`, which turns gamepad
   buttons into keyboard keys using `koreader.gptk`. By default L1/L2 and R1/R2
-  send Left/Right, the same page turns as the D-pad. The installer makes them
-  send F8–F11 instead, and keeps the original as `koreader.gptk.before-bitewing`.
-  Bitewing handles F8–F11 before KOReader sees them. When the highlighted row
-  has more than one choice, it turns D-pad left/right into Left/Right so
-  sideways navigation still works.
+  send Left/Right. The installer makes them send F8–F11 instead (Bitewing
+  handles those before KOReader sees them), makes the D-pad's left/right send
+  Left/Right instead of KOReader's page keys (F6/F7), B (`a` in gptokeyb, which
+  names buttons by position) Enter, A (`b`) Esc, and Y (`x`) and Select
+  nothing. The original is kept as `koreader.gptk.before-bitewing`, and the
+  uninstaller puts it back.
 - **Lid**: Knulli reports the lid as a key press (`KEY_INSERT` when closed,
   `KEY_DELETE` when opened) and normally suspends. While Bitewing's player is
   running, it sets Knulli's lid action (`system.lid`) to `none` and handles

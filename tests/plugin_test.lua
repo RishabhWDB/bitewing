@@ -533,21 +533,14 @@ UIManager:show(list)
 press("F8"); sleep(0.7)
 check(now():match("First Light") and #got == 0, "shoulders control music over other screens too")
 
-print("== d-pad left/right keeps KOReader navigation")
+print("== d-pad: plain Left/Right (the installer maps it), handled by KOReader")
 got = {}
-press("LPgFwd")
-check(got[1] == "LPgFwd", "in a list: d-pad right still flips the page")
 local dlg = { kind = "dialog", layout = { { "ok", "cancel" } }, selected = { x = 1, y = 1 }, onKeyPress = reader.onKeyPress }
-UIManager:show({ kind = "container", [1] = dlg, onKeyPress = function(_, key) return dlg:onKeyPress(key) end })
-press("LPgFwd"); press("LPgBack")
-check(got[2] == "Right" and got[3] == "Left", "in a dialog row: d-pad left/right move sideways (" .. tostring(got[2]) .. "," .. tostring(got[3]) .. ")")
-UIManager:close(UIManager.last()); UIManager:close(list)
-got = {}
-reader.layout = { { "x", "y" } }; reader.selected = { x = 1, y = 1 }
-press("LPgFwd")
-check(got[1] == "LPgFwd", "in a book: d-pad still turns pages")
-press("Up")
-check(got[2] == "Up", "other keys untouched")
+UIManager:show(dlg)
+press("Right"); press("Left"); press("LPgFwd"); press("Up")
+check(table.concat(got, ",") == "Right,Left,LPgFwd,Up",
+    "Bitewing passes the d-pad (and page keys) to KOReader untouched: " .. table.concat(got, ","))
+UIManager:close(dlg); UIManager:close(list)
 
 print("== remap shoulder buttons")
 local sb = item("bitewing_settings").sub_item_table[3].sub_item_table
