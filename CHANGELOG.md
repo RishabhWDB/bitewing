@@ -3,7 +3,10 @@
 All notable changes to Bitewing. Each version is also on the
 [Releases page](https://github.com/RishabhWDB/bitewing/releases).
 
-## Unreleased
+## v0.3.4 (2026-12-14)
+
+Tidier buttons in KOReader, and the music panel highlight, both tried on
+the RG34XXSP. Run **Install Bitewing** again to get the new buttons.
 
 ### Fixed
 
