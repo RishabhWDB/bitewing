@@ -3,6 +3,17 @@
 All notable changes to Bitewing. Each version is also on the
 [Releases page](https://github.com/RishabhWDB/bitewing/releases).
 
+## Unreleased
+
+### Fixed
+
+- **Music panel highlight.** With the D-pad in the music panel (L2),
+  Previous stayed highlighted wherever you went, and the button you moved
+  to lost its highlight after a second. KOReader's button grid highlights
+  its first button while it's built, and the panel (redrawn every second
+  for the time) never cleared it. Now only the selected button is
+  highlighted, Play/Pause when the panel opens, and it stays put.
+
 ## v0.3.3 (2026-12-14)
 
 Asked for after using v0.3.2 on the RG34XXSP, and tried there: louder
