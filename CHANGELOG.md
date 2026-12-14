@@ -3,9 +3,11 @@
 All notable changes to Bitewing. Each version is also on the
 [Releases page](https://github.com/RishabhWDB/bitewing/releases).
 
-## Unreleased
+## v0.3.3 (2026-12-14)
 
-Asked for after trying v0.3.2 on the RG34XXSP:
+Asked for after using v0.3.2 on the RG34XXSP, and tried there: louder
+music, no falling asleep with the lid closed, and a lock for the shoulder
+buttons.
 
 ### Added
 
@@ -28,7 +30,6 @@ Asked for after trying v0.3.2 on the RG34XXSP:
   100%. Bitewing now puts it back to 100% when it starts (not when sound
   goes straight to ALSA, where that would be the system volume), and writes
   what it found to KOReader's log.
-
 - **Play could start the first song instead of the one you left off on**
   (or the one you picked). mpv answers Bitewing a moment before it has
   finished starting up, and on a slow device with mpv's Lua scripts it
