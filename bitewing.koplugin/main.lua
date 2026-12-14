@@ -1429,6 +1429,17 @@ function Bitewing:showNowPlaying(selected)
             },
         },
     }
+    -- KOReader's ButtonTable highlights its first button (Previous) while
+    -- it's built, and the dialog then keeps a selection of its own that it
+    -- doesn't draw: on a handheld, Previous stayed black and the real
+    -- selection lost its highlight at each redraw. Clear that, and show the
+    -- focus where the dialog really is.
+    for _i, row in ipairs(dialog.layout or {}) do
+        for _j, button in ipairs(row) do button:handleEvent(Event:new("Unfocus")) end
+    end
+    if dialog.selected then
+        dialog:moveFocusTo(dialog.selected.x, dialog.selected.y, FocusManager.FORCED_FOCUS)
+    end
     Buttons.panel = dialog
     Buttons.refresh_panel = function() UIManager:scheduleIn(0.3, reopen) end
     UIManager:show(dialog)

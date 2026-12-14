@@ -514,6 +514,14 @@ check(now():match("First Light"), "holding R1 does not skip songs")
 press("F10")
 local panel = UIManager.last()
 check(panel.kind == "buttondialog", "L2 opens the music panel")
+check(panel:highlighted() == "Pause", "the panel opens with only Play/Pause highlighted: " .. panel:highlighted())
+panel:moveFocusTo(2, 2) -- d-pad: down to Volume +
+check(panel:highlighted() == "Volume +", "moving highlights only the new button: " .. panel:highlighted())
+sleep(1.1); UIManager.runTasks(1) -- the panel redraws itself (the time moved on)
+local redrawn = UIManager.last()
+check(redrawn ~= panel and redrawn.kind == "buttondialog" and redrawn:highlighted() == "Volume +",
+    "after the panel redraws, the highlight stays on Volume + alone: " .. redrawn:highlighted())
+panel = redrawn
 press("F9"); sleep(0.5); UIManager.runTasks(0.5)
 local panel2 = UIManager.last()
 check(now():match("Second Wind") and panel2.kind == "buttondialog" and panel2.title:match("Second Wind"), "R1 inside the panel skips and the panel updates")
